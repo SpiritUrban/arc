@@ -169,7 +169,7 @@ const checkout = http.post("/cart/checkout", Checkout, {
     const result = await orders.checkout(user.id, input);
     if (result.error === "INSUFFICIENT_STOCK") return fail(result.error, result.details);
     if (result.error) return fail(result.error);
-    return ok(result.result);
+    return ok(result.order);
   },
 });
 

@@ -189,6 +189,8 @@ type RemoteFormOptions<C extends OperationContract> = {
   update?: MutationUpdateTarget<Infer<C["output"]>> | readonly MutationUpdateTarget<Infer<C["output"]>>[];
   /** Apply individual fields of a confirmed response to their own update targets. */
   updateFrom?: ResponseUpdates<Infer<NoInfer<C>["output"]>>;
+  /** Revalidate the partitions captured at submission after a successful result. */
+  affects?: readonly Pick<RemoteQuery<OperationContract>, "revalidatePartition">[];
   /** Share revision checks for update targets across mutations that return the same entity. */
   entity?: EntityUpdates<Infer<C["output"]>>;
   /** Override the contract errors whose details can drive update. */
@@ -630,6 +632,7 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
       .map((target) => "capture" in target ? target : target.replace()),
     ...responseUpdates(options.updateFrom),
   ];
+  const affected = [...new Set(options.affects)].map((query) => query.revalidatePartition());
   const updateErrors = new Set<string>(
     typeof updateOnError === "string" ? [updateOnError] : updateOnError ??
       Object.keys(contract.errors).filter((code) => {
@@ -700,6 +703,7 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
     invalidates: refresh,
     async run(request, ctx) {
       const apply = updates.map((update) => update.capture());
+      const revalidate = affected.map((target) => target.capture());
       async function execute(input: Infer<C["input"]>, reset?: () => void) {
         const write = entity?.[beginEntityUpdate]();
         function applyConfirmed(value: Infer<C["output"]>) {
@@ -719,6 +723,7 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
             batch(() => {
               reset?.();
               applyConfirmed(result.value);
+              for (const invalidate of revalidate) invalidate(undefined, ctx.trace);
               onSuccess?.(result.value, ctx);
             });
           } else if (result.kind === "business_error" && updateErrors.has(result.error)) {
@@ -767,9 +772,10 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
     client.activate(telemetry);
     activate(next);
   };
-  if (updates.length) submit.relations = [
+  if (updates.length || affected.length) submit.relations = [
     ...(submit.relations ?? []),
     ...updates.map((update) => ({ to: update.target, kind: "UPDATES" as const })),
+    ...affected.map((target) => ({ to: target.target, kind: "INVALIDATES" as const })),
   ];
   if (!fieldOptions) {
     submit.submitForm = (form, ctx) =>

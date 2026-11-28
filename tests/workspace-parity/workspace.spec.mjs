@@ -612,7 +612,7 @@ test("ARC refills a server page after an order leaves the active filter", async 
   expect(reads.at(-1)).toMatchObject({ product: last.product.toLowerCase(), offset: 0 });
 });
 
-test("ARC applies confirmed checkout changes without rereading cart or stock", async ({
+test("ARC revalidates the queries declared by checkout after success", async ({
   page,
   request,
 }, info) => {
@@ -638,9 +638,11 @@ test("ARC applies confirmed checkout changes without rereading cart or stock", a
 
   const reads = [];
   const telemetry = [];
+  const relatedReads = new Set(["cart.get", "stock.list", "orders.list", "orders.listPage"]
+    .map((operation) => transport(info, operation)));
   page.on("request", (req) => {
     const path = new URL(req.url()).pathname;
-    if ([transport(info, "cart.get"), transport(info, "stock.list")].includes(path)) reads.push(path);
+    if (relatedReads.has(path)) reads.push(path);
     if (path === "/_arc/telemetry") telemetry.push(...req.postDataJSON().events);
   });
   const submission = page.waitForRequest((req) =>
@@ -648,19 +650,19 @@ test("ARC applies confirmed checkout changes without rereading cart or stock", a
   await checkout.click();
   await expect(notebook).toContainText("Доступно 0 · У кошику 0");
   await expect(paper).toContainText("Доступно 10 · У кошику 0");
-  expect(reads).toEqual([]);
+  expect(reads.sort()).toEqual(["cart.get", "orders.list", "stock.list"].map((id) => transport(info, id)).sort());
   const trace = (await submission).headers()["x-arc-trace-id"];
   await expect.poll(() => telemetry
-    .filter((event) => event.traceId === trace && event.type === "resource.updated")
+    .filter((event) => event.traceId === trace && event.type === "resource.invalidated")
     .map((event) => event.node)
-    .filter((node) => node === "cart.get.query" || node === "stock.list.query")
-    .sort()).toEqual(["cart.get.query", "stock.list.query"]);
+    .filter((node) => ["cart.get.query", "orders.list.query", "stock.list.query"].includes(node))
+    .sort()).toEqual(["cart.get.query", "orders.list.query", "stock.list.query"]);
   await cart.getByRole("link", { name: "Відкрити оформлене замовлення" }).click();
   await expect(orderDetail(page)).toContainText("Блокнот А5 · 8");
   await expect(orderDetail(page)).toContainText("Папір А4 · 2");
 });
 
-test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({
+test("ARC revalidates shared stock and preserves the selected owner's cart after late checkout", async ({
   page,
   request,
 }, info) => {
@@ -696,9 +698,18 @@ test("ARC keeps newer stock and the selected owner's cart after a late checkout 
     expect(latest.status()).toBe(201);
     await userRow(page, "Demo User").click();
     await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 1`);
+    const reads = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if ([transport(info, "cart.get"), transport(info, "stock.list")].includes(path)) reads.push(path);
+    });
+    const stockRead = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === transport(info, "stock.list"));
     await older.release();
+    expect((await stockRead).ok()).toBeTruthy();
     await expect(checkout).toBeEnabled();
     await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 1`);
+    expect(reads).toEqual([transport(info, "stock.list")]);
 
     const originalCart = await hold(page, transport(info, "cart.get"),
       (req) => req.headers().authorization === `Bearer ${original.id}`);
@@ -706,6 +717,7 @@ test("ARC keeps newer stock and the selected owner's cart after a late checkout 
       await userRow(page, original.name).click();
       await originalCart.request;
       await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 0`);
+      await expect(checkout).toBeDisabled();
     } finally {
       await originalCart.release();
     }

@@ -93,8 +93,7 @@ test("Workspace checkout commits stock, cart and order together and replays a su
     const failure = responses[winner === first ? 1 : 0];
     assert.equal(success.status, 201);
     assert.equal(failure.status, 409);
-    const receipt = await success.json();
-    const { order } = receipt;
+    const order = await success.json();
     assert.equal(order.userId, winner);
     assert.equal(order.quantity, 8);
     assert.equal(order.total, 200);
@@ -104,8 +103,7 @@ test("Workspace checkout commits stock, cart and order together and replays a su
       error: "INSUFFICIENT_STOCK",
       details: { lines: [{ sku: "notebook", requested: 6, available: 2 }] },
     });
-    assert.deepEqual(receipt.cart, { revision: 2, lines: [] });
-    assert.deepEqual(await (await call("/cart", winner)).json(), receipt.cart);
+    assert.deepEqual(await (await call("/cart", winner)).json(), { revision: 2, lines: [] });
     assert.deepEqual(await (await call("/cart", loser)).json(), { revision: 1, lines });
     assert.deepEqual(await (await call("/orders", loser)).json(), []);
 
@@ -113,11 +111,10 @@ test("Workspace checkout commits stock, cart and order together and replays a su
     assert.equal((await call("/cart", winner, "PUT", { revision: 2, lines: newLines })).status, 200);
     const retry = await call("/cart/checkout", winner, "POST", request);
     assert.equal(retry.status, 201);
-    assert.deepEqual(await retry.json(), receipt);
+    assert.deepEqual(await retry.json(), order);
     assert.deepEqual(await (await call("/cart", winner)).json(), { revision: 3, lines: newLines });
     assert.deepEqual(await (await call("/orders", winner)).json(), [order]);
     const stock = await (await call("/catalog/stock", winner)).json();
-    assert.deepEqual(stock, receipt.stock);
     assert.deepEqual(stock.map(({ available, revision }: { available: number; revision: number }) => [available, revision]),
       [[2, 2], [10, 2]]);
   } finally {
@@ -418,9 +415,9 @@ test("Workspace browser creates users/orders, handles business errors and isolat
     assert.ok(edges.some((e) =>
       e.from === "orders.cancel.submit" && e.to === "orders.history.page" && e.kind === "UPDATES",
     ));
-    for (const target of ["orders.list.query", "cart.get.query", "stock.list.query"]) {
+    for (const target of ["orders.list.query", "orders.history", "orders.history.page", "cart.get.query", "stock.list.query"]) {
       assert.ok(edges.some(({ from, to, kind }) =>
-        from === "cart.checkout.submit" && to === target && kind === "UPDATES",
+        from === "cart.checkout.submit" && to === target && kind === "INVALIDATES",
       ), target);
     }
     assert.ok(edges.some((e) =>

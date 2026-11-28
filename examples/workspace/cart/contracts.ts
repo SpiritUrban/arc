@@ -35,7 +35,7 @@ export const ListStock = operationContract({
 export const Checkout = operationContract({
   id: "cart.checkout",
   input: s.object({ requestId: s.uuid(), revision: s.int({ min: 0 }) }),
-  output: s.object({ order: Order, cart: Cart, stock: StockItem.array() }),
+  output: Order,
   errors: {
     CART_EMPTY: 409,
     CART_CHANGED: 409,
