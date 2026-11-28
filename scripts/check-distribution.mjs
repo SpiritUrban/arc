@@ -74,6 +74,75 @@ export default application({operations:[operation({id:'ping',input:s.object({}),
 operation({id:'typed',input:s.object({n:s.int()}),output:s.int(),errors:{MISSING:{status:404,details:s.object({id:s.uuid()})}},run({input,fail}){if(input.n===0)return fail('MISSING',{id:'00000000-0000-4000-8000-000000000001'});return ok(input.n)}});`,
   );
   await writeFile(
+    join(temp, "consumer-effects.ts"),
+    `import assert from 'node:assert/strict';
+import { operationContract, s } from '@arc/framework/core';
+import { remoteApi } from '@arc/framework/fullstack';
+
+const input = s.object({});
+const readOrder = operationContract({ id: 'consumer.order', input, output: s.string() });
+const readStock = operationContract({ id: 'consumer.stock', input, output: s.int() });
+const checkout = operationContract({
+  id: 'consumer.checkout',
+  input,
+  output: s.object({ order: s.string(), stock: s.int() }),
+});
+const restock = operationContract({ id: 'consumer.restock', input, output: s.int() });
+
+export async function verifyEffects() {
+  const reads: string[] = [];
+  const client = remoteApi({
+    async fetch(url) {
+      const operation = String(url).split('/').at(-1);
+      if (operation === checkout.id)
+        return Response.json({ ok: true, value: { order: 'created', stock: 7 } });
+      if (operation === restock.id)
+        return Response.json({ ok: true, value: 8 });
+      if (operation === readOrder.id || operation === readStock.id) {
+        reads.push(operation);
+        return Response.json({ ok: true, value: operation === readOrder.id ? 'draft' : 8 });
+      }
+      throw new Error('Unexpected operation: ' + operation);
+    },
+  });
+  const order = client.query(readOrder, { cache: true, partition: () => 'owner' });
+  const stock = client.query(readStock, { cache: true, partition: () => 'catalog' });
+  const place = client.mutation(checkout, {
+    updateFrom: { order, stock: stock.merge((_, confirmed) => confirmed) },
+  });
+  const refresh = client.mutation(restock, { affects: [stock] });
+  if (false) {
+    // @ts-expect-error A string response field cannot update a number query.
+    client.mutation(checkout, { updateFrom: { order: stock } });
+    // @ts-expect-error The field is absent from the response contract.
+    client.mutation(checkout, { updateFrom: { unknown: order } });
+  }
+
+  try {
+    order.activate();
+    stock.activate();
+    await Promise.all([order.refresh(), stock.refresh()]);
+    assert.equal(order.data(), 'draft');
+    assert.equal(stock.data(), 8);
+    reads.length = 0;
+
+    assert.equal((await place.run({})).ok, true);
+    assert.equal(order.data(), 'created');
+    assert.equal(stock.data(), 7);
+    assert.deepEqual(reads, []);
+
+    assert.equal((await refresh.run({})).ok, true);
+    assert.deepEqual(reads, [readStock.id]);
+  } finally {
+    refresh.dispose();
+    place.dispose();
+    stock.dispose();
+    order.dispose();
+  }
+}
+`,
+  );
+  await writeFile(
     join(temp, "consumer-view.tsx"),
     `import { operationContract, s } from '@arc/framework/core';
 import { entityUpdates, remoteApi } from '@arc/framework/fullstack';
@@ -127,6 +196,7 @@ export const detail = pageView('consumer.detail', ({ bind }) => {
       "--typeRoots",
       join(root, "node_modules/@types"),
       "consumer.ts",
+      "consumer-effects.ts",
       "consumer-view.tsx",
     ],
     { cwd: temp, stdio: "pipe" },
@@ -137,13 +207,15 @@ export const detail = pageView('consumer.detail', ({ bind }) => {
       "--input-type=module",
       "--eval",
       `import page, { detail } from './dist/consumer-view.js';
+import { verifyEffects } from './dist/consumer-effects.js';
 import {jsx} from '@arc/framework/web/jsx-runtime';
-if(page.kind !== 'view' || detail.kind !== 'view' || typeof jsx !== 'function') throw Error('TSX runtime export failure');`,
+if(page.kind !== 'view' || detail.kind !== 'view' || typeof jsx !== 'function') throw Error('TSX runtime export failure');
+await verifyEffects();`,
     ],
     { cwd: temp, stdio: "pipe", env: { ...process.env, NODE_OPTIONS: "" } },
   );
   console.log(
-    "Packed ESM package import, CLI graph without resource activation, execution without tsx, and strict TypeScript/TSX consumers: passed",
+    "Packed ESM imports, CLI graph, strict TypeScript/TSX consumers, and mutation effects: passed",
   );
   // Supply the build peers from the root install so this check works offline.
   for (const peer of ["esbuild", "typescript"]) {

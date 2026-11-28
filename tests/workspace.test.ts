@@ -7,7 +7,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { parseHTML } from "linkedom";
-import { application } from "../framework/src/core.ts";
+import { application, type Trace } from "../framework/src/core.ts";
 import { importApplication } from "../framework/src/fullstack/reactive-jsx.ts";
 import { buildWeb, staticWeb } from "../framework/src/fullstack/build.ts";
 import { internalTransport } from "../framework/src/fullstack/server.ts";
@@ -120,6 +120,15 @@ test("Workspace checkout commits stock, cart and order together and replays a su
     assert.deepEqual(stock, receipt.stock);
     assert.deepEqual(stock.map(({ available, revision }: { available: number; revision: number }) => [available, revision]),
       [[2, 2], [10, 2]]);
+
+    const live = await (await stand(app)(new Request("http://localhost/api/live"))).json();
+    const checkouts = (live.traces as Trace[]).filter((trace) => trace.operation === "cart.checkout");
+    assert.deepEqual(checkouts.map((trace) => trace.status).sort(), ["INSUFFICIENT_STOCK", "ok", "ok"]);
+    for (const trace of checkouts) {
+      const commit = trace.spans.find((span) => span.node === "orders.repository.checkout");
+      assert.ok(commit, trace.status);
+      assert.equal(commit.status, "ok");
+    }
   } finally {
     await app.close();
   }
