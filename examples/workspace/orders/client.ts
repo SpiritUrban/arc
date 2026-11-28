@@ -34,7 +34,6 @@ export const ordersData = remoteApi({
 }).query(ListOrders, {
   cache: true,
   enabled: (_owner, paginated) => !paginated,
-  partition: (owner) => owner,
   key: (owner) => owner,
 });
 const historyClient = remoteApi({
@@ -74,7 +73,7 @@ const updateOrderHistory = [
   ordersPageData.revalidatePartition(),
 ];
 const insertOrder = ordersData.insertBy();
-export const orderLists = [ordersData, ordersHistory, ordersPageData];
+export const checkoutOrderUpdates = [insertOrder, ...updateOrderHistory];
 
 const order = entityUpdates({
   read: GetOrder,

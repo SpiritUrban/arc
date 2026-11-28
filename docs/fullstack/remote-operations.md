@@ -290,6 +290,24 @@ const cancelOrder = mutation(CancelOrder);
 
 Параметри маршруту застосовуються до локального запиту й дій. TypeScript дозволяє в цій прив’язці лише контракти, оголошені для `GetOrder`. Ідентифікатори контрактів розрізняють операції з однаковими схемами. Після підтвердженої відповіді ARC оновлює локальні деталі за ідентичністю запису й застосовує спільні правила для списків. [Оголошення Workspace](../../examples/workspace/orders/client.ts)
 
+## Операція з кількома результатами
+
+У Workspace оформлення кошика повертає замовлення, стан кошика й змінені залишки. У `updateFrom` ключі відповідають полям вихідної схеми, а значення задають цілі для кожного поля.
+
+```ts
+const checkout = orderClient.mutation(Checkout, {
+  updateFrom: {
+    order: checkoutOrderUpdates,
+    cart: updateCart,
+    stock: updateStock,
+  },
+});
+```
+
+Оновлення кошика й залишків використовують `query.merge()` із перевіркою ревізій. Кошик захоплює ключ вибраного власника під час відправлення, а залишки мають спільний ключ каталогу. Новий екран може підключити той самий запит залишків і отримати узгоджені дані. [Клієнт кошика](../../examples/workspace/cart/client.ts)
+
+Якщо сервер має заново обчислити результати, можна оголосити `affects: [cart, stock, ...orderLists]`. Кожен із цих запитів використовує `cache: true` і `partition`. Після успіху ARC скидає варіанти захоплених областей і перечитує активні запити у відповідному контексті. [Порівняння у Workspace](../roadmap-0.11.md#другий-екран-і-вибір-для-workspace)
+
 ## HTTP-транспорт
 
 Server `internalTransport(app)` обслуговує POST /_arc/call/:operation. Операція повинна явно мати `expose:{web:true}` на server. Browser descriptor не надає дозволу. Input/output/error details перевіряються сервером; client також перевіряє output. Internal exception не передає stack чи raw message. AbortSignal передається fetch і request executor настільки, наскільки дозволяє HTTP disconnect.

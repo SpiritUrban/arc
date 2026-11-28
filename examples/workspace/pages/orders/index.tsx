@@ -1,3 +1,4 @@
+import { StockAvailability } from "../../cart/stock-availability.tsx";
 import { OrdersPage } from "../../orders/page.tsx";
 import { UsersPage } from "../../users/page.tsx";
 
@@ -8,7 +9,10 @@ export default function OrdersScreen() {
     <section>
       <h1>Замовлення</h1>
       <div class="content-grid">
-        <UsersPage />
+        <div>
+          <UsersPage />
+          <StockAvailability />
+        </div>
         <OrdersPage />
       </div>
     </section>

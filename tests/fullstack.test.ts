@@ -327,6 +327,60 @@ test("page entity bindings update only the captured record and owner", async () 
   }
 });
 
+test("affected queries reread only the active captured partition", async () => {
+  const input = s.object({});
+  const cartRead = operationContract({ id: "affected.cart", input, output: s.string() });
+  const stockRead = operationContract({ id: "affected.stock", input, output: s.int() });
+  const checkout = operationContract({ id: "affected.checkout", input, output: s.string() });
+  const owner = state({ id: "affected.owner", initial: "first" });
+  const reads: string[] = [];
+  let finishCheckout: (() => void) | undefined;
+  const client = remoteApi({
+    bearer: owner,
+    async fetch(url, init) {
+      const target = String(url).split("/").at(-1);
+      const bearer = new Headers(init?.headers).get("authorization");
+      if (target === checkout.id) {
+        await new Promise<void>((resolve) => { finishCheckout = resolve; });
+        return Response.json({ ok: true, value: "created" });
+      }
+      reads.push(`${target} ${bearer}`);
+      return Response.json({ ok: true, value: target === cartRead.id ? bearer : 1 });
+    },
+  });
+  const cart = client.query(cartRead, { cache: true, partition: (owner) => owner });
+  const stock = client.query(stockRead, { cache: true, partition: () => "catalog", key: () => "stock" });
+  const save = client.mutation(checkout, { affects: [cart, stock] });
+  try {
+    cart.activate();
+    stock.activate();
+    await Promise.all([cart.refresh(), stock.refresh()]);
+    assert.equal(cart.data(), "Bearer first");
+
+    const pending = save.run({});
+    owner.set("second");
+    await Promise.all([cart.refresh(), stock.refresh()]);
+    assert.equal(cart.data(), "Bearer second");
+    reads.length = 0;
+    assert.ok(finishCheckout);
+    finishCheckout();
+    assert.equal((await pending).ok, true);
+    assert.deepEqual(reads, ["affected.stock Bearer second"]);
+    assert.equal(cart.data(), "Bearer second");
+
+    owner.set("first");
+    assert.equal(cart.data(), undefined);
+    await cart.refresh();
+    assert.equal(cart.data(), "Bearer first");
+  } finally {
+    finishCheckout?.();
+    save.dispose();
+    cart.dispose();
+    stock.dispose();
+    owner.dispose();
+  }
+});
+
 test("mutation updates can copy a response field into state", async () => {
   const write = operationContract({
     id: "selection.write",

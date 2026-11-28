@@ -12,8 +12,8 @@ const rows = stock.select("cart-quantities", cart.data, (items, current) =>
     quantity: current?.lines.find((line) => line.sku === item.sku)?.quantity ?? 0,
   })),
 );
-const busy = derive("cart.busy", [cart.data, cart.loading, save.running, checkout.running],
-  (current, loading, saving, checkingOut) => !current || loading || saving || checkingOut);
+const busy = derive("cart.busy", [cart.data, save.running, checkout.running],
+  (current, saving, checkingOut) => !current || saving || checkingOut);
 const attempts = new Map<string, { revision: number; requestId: string }>();
 const saveOwner = state({ id: "cart.save-owner", initial: "" });
 const checkoutOwner = state({ id: "cart.checkout-owner", initial: "" });
@@ -67,8 +67,8 @@ export const CartPage = view({
           onClick={placeOrder}>
           {render.when(checkout.running, "Оформлюємо…", "Оформити замовлення")}
         </button>
-        {render.present(checkout.result, (result) => result.ok && result.value.userId === selectedUser()
-          ? <p><a href={orderDetailPath(result.value.id)}>Відкрити оформлене замовлення</a></p>
+        {render.present(checkout.result, (result) => result.ok && result.value.order.userId === selectedUser()
+          ? <p><a href={orderDetailPath(result.value.order.id)}>Відкрити оформлене замовлення</a></p>
           : null)}
         <p class="error" role="alert">{failureMessage(cart.error() ?? stock.error())}</p>
         {render.present(checkout.result, (result) => checkoutOwner() === selectedUser() &&
