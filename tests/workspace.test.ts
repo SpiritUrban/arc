@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { serve, closeServer, handler } from "../framework/src/http.ts";
 import { stand } from "../framework/src/stand.ts";
 import { descriptor, wireContract } from "../framework/src/neutral/descriptor.ts";
 import { CancelOrder } from "../examples/workspace/orders/contracts.ts";
+import { orders } from "../examples/workspace/orders/server.ts";
 import { UpdateUser } from "../examples/workspace/users/contracts.ts";
 import { users } from "../examples/workspace/users/server.ts";
 
@@ -51,6 +53,70 @@ test("Workspace profile updates release the old email and claim the new one", as
     assert.equal((await write("PUT", profile, "Renamed User", "new@example.com")).status, 200);
     assert.equal((await write("POST", "/users", "Third User", "new@example.com")).status, 409);
     assert.equal((await write("POST", "/users", "Third User", "original@example.com")).status, 201);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Workspace checkout commits stock, cart and order together and replays a successful request", async () => {
+  const app = application({ modules: [users, orders] });
+  await app.compile();
+  await app.start();
+  try {
+    const fetch = handler(app);
+    const call = (path: string, owner?: string, method = "GET", input?: unknown) =>
+      fetch(new Request(`http://local${path}`, {
+        method,
+        headers: {
+          ...(owner ? { authorization: `Bearer ${owner}` } : {}),
+          ...(input === undefined ? {} : { "content-type": "application/json" }),
+        },
+        body: input === undefined ? undefined : JSON.stringify(input),
+      }));
+    const created = await call("/users", undefined, "POST", { name: "Second Owner", email: "checkout@example.com" });
+    assert.equal(created.status, 201);
+    const second = (await created.json()).id as string;
+    const first = "00000000-0000-4000-8000-000000000001";
+    const lines = [{ sku: "notebook", quantity: 6 }, { sku: "paper", quantity: 2 }];
+    for (const owner of [first, second]) {
+      const cart = await call("/cart", owner, "PUT", { revision: 0, lines });
+      assert.equal(cart.status, 200);
+      assert.deepEqual(await cart.json(), { revision: 1, lines });
+    }
+    const request = { requestId: randomUUID(), revision: 1 };
+    const responses = await Promise.all([first, second].map((owner) =>
+      call("/cart/checkout", owner, "POST", request),
+    ));
+    const winner = responses[0].status === 201 ? first : second;
+    const loser = winner === first ? second : first;
+    const success = responses[winner === first ? 0 : 1];
+    const failure = responses[winner === first ? 1 : 0];
+    assert.equal(success.status, 201);
+    assert.equal(failure.status, 409);
+    const order = await success.json();
+    assert.equal(order.userId, winner);
+    assert.equal(order.quantity, 8);
+    assert.equal(order.total, 200);
+    assert.deepEqual(order.items.map(({ sku, quantity }: typeof lines[number]) => ({ sku, quantity })), lines);
+    assert.deepEqual(await failure.json(), {
+      ok: false,
+      error: "INSUFFICIENT_STOCK",
+      details: { lines: [{ sku: "notebook", requested: 6, available: 2 }] },
+    });
+    assert.deepEqual(await (await call("/cart", winner)).json(), { revision: 2, lines: [] });
+    assert.deepEqual(await (await call("/cart", loser)).json(), { revision: 1, lines });
+    assert.deepEqual(await (await call("/orders", loser)).json(), []);
+
+    const newLines = [{ sku: "paper", quantity: 1 }];
+    assert.equal((await call("/cart", winner, "PUT", { revision: 2, lines: newLines })).status, 200);
+    const retry = await call("/cart/checkout", winner, "POST", request);
+    assert.equal(retry.status, 201);
+    assert.deepEqual(await retry.json(), order);
+    assert.deepEqual(await (await call("/cart", winner)).json(), { revision: 3, lines: newLines });
+    assert.deepEqual(await (await call("/orders", winner)).json(), [order]);
+    const stock = await (await call("/catalog/stock", winner)).json();
+    assert.deepEqual(stock.map(({ available, revision }: { available: number; revision: number }) => [available, revision]),
+      [[2, 2], [10, 2]]);
   } finally {
     await app.close();
   }
@@ -862,7 +928,11 @@ test("Workspace browser creates users/orders, handles business errors and isolat
     assert.deepEqual(updateSpec.requestBody.content["application/json"].schema.required, ["product", "quantity"]);
     assert.deepEqual(Object.keys(updateSpec.responses), ["200", "404", "409"]);
     const cancelResponses = api.paths["/orders/cancel"].post.responses;
-    const conflictSchema = cancelResponses[duplicate.status].content["application/json"].schema;
+    const conflicts = cancelResponses[duplicate.status].content["application/json"].schema.oneOf;
+    const conflictSchema = conflicts.find((schema: { properties: { error: { const: string } } }) =>
+      schema.properties.error.const === conflict.error,
+    );
+    assert.ok(conflictSchema);
     assert.deepEqual(updateSpec.responses["409"], cancelResponses["409"]);
     assert.deepEqual(conflictSchema.required, ["ok", "error", "details"]);
     assert.equal(conflictSchema.properties.error.const, conflict.error);

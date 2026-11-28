@@ -1,6 +1,7 @@
 import { entityUpdates, remoteApi } from "@arc/framework/fullstack";
 import { derive, state } from "@arc/framework/web";
 import { selectedUser } from "../user-selection.ts";
+import { Checkout } from "../cart/contracts.ts";
 import { CancelOrder, CreateOrder, GetOrder, ListOrderPage, ListOrders, UpdateOrder, compareOrderIds, matchesOrderStatus } from "./contracts.ts";
 import type { orderStatuses } from "./messages.ts";
 
@@ -81,7 +82,7 @@ export const orderClient = remoteApi({
   bearer: selectedUser,
   key: true,
   writes: [
-    order.writes([CreateOrder], [ordersData.insertBy()]),
+    order.writes([CreateOrder, Checkout], [ordersData.insertBy()]),
     order.writes([UpdateOrder, CancelOrder], [ordersData.replaceBy()]),
   ],
 });

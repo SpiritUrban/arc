@@ -8,20 +8,33 @@ export function orderTotal(quantity: number): number {
 
 export const productMaxLength = 100;
 export const quantityLimits = { min: 1, max: 100 } as const;
+export const orderSkuSchema = s.string({ min: 1, max: 32 });
+export const orderProductSchema = s.string({ min: 1, max: productMaxLength });
+export const orderQuantitySchema = s.int(quantityLimits);
+export const OrderItem = s.object({
+  sku: orderSkuSchema,
+  product: orderProductSchema,
+  quantity: orderQuantitySchema,
+});
 // Схема відповіді містить згенерований ID, власника та обчислену сервером суму.
 export const Order = s.object({
   id: s.uuid(),
   userId: s.uuid(),
   revision: s.int({ min: 1 }),
-  product: s.string({ min: 1, max: productMaxLength }),
-  quantity: s.int(quantityLimits),
+  product: orderProductSchema,
+  quantity: orderQuantitySchema,
   total: s.number({ min: 0 }),
   cancelled: s.boolean(),
+  items: OrderItem.array().optional(),
 });
 export type Order = Infer<typeof Order>;
 
 export function isOrderActive(order: { cancelled: boolean } | undefined): boolean {
   return order?.cancelled === false;
+}
+
+export function canChangeOrder(order: Order | undefined): boolean {
+  return order?.cancelled === false && order.items === undefined;
 }
 
 export function matchesOrderStatus(order: Order, { cancelled }: { cancelled?: boolean }): boolean {
@@ -70,6 +83,7 @@ export const GetOrder = operationContract({
 const orderChangeErrors = {
   ...GetOrder.errors,
   ORDER_ALREADY_CANCELLED: { status: 409, details: GetOrder.output, updateFromDetails: true },
+  CHECKOUT_ORDER_IMMUTABLE: 409,
 } as const;
 
 // Браузер передає товар і кількість. Сервер визначає власника за запитом і обчислює суму.

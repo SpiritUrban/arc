@@ -13,6 +13,8 @@ import {
   type HandlerContext,
 } from "@arc/framework/server";
 import { currentUser } from "../auth.ts";
+import { Checkout, GetCart, ListStock, SaveCart } from "../cart/contracts.ts";
+import { openCartRepository } from "../cart/repository.ts";
 import { ListOrders, ListOrderPage, GetOrder, CreateOrder, UpdateOrder, CancelOrder, compareOrderIds, isOrderActive, matchesOrderStatus, orderTotal, type Order, type OrderFormInput } from "./contracts.ts";
 import { orderDetailPattern, ordersPath } from "./paths.ts";
 
@@ -21,6 +23,7 @@ type OrderPatch = ReturnType<typeof priceOrderFields> | Pick<Order, "cancelled">
 type OrderChange =
   | Order
   | { error: "ORDER_NOT_FOUND" }
+  | { error: "CHECKOUT_ORDER_IMMUTABLE" }
   | { error: "ORDER_ALREADY_CANCELLED"; order: Order };
 
 function priceOrderFields(fields: OrderFormInput) {
@@ -29,8 +32,8 @@ function priceOrderFields(fields: OrderFormInput) {
 
 function orderChangeResult(result: OrderChange, fail: Fail<typeof UpdateOrder.errors>) {
   if (!("error" in result)) return ok(result);
-  if (result.error === "ORDER_NOT_FOUND") return fail(result.error);
-  return fail(result.error, result.order);
+  if (result.error === "ORDER_ALREADY_CANCELLED") return fail(result.error, result.order);
+  return fail(result.error);
 }
 
 // Типовий scope ресурсу — application. ARC створює одне сховище у open,
@@ -38,7 +41,7 @@ function orderChangeResult(result: OrderChange, fail: Fail<typeof UpdateOrder.er
 const ordersRepository = resource({
   id: "orders.repository",
   // ARC записує виклики цих методів у трасу. Їх можна побачити в Stand.
-  instrument: ["save", "list", "page", "find", "update", "cancel"],
+  instrument: ["save", "list", "page", "find", "update", "cancel", "getCart", "saveCart", "listStock", "checkout"],
   // effects описує побічні ефекти в метаданих ARC. Сам запис виконує метод save.
   effects: ["memory.write"],
   open: () => {
@@ -66,10 +69,12 @@ const ordersRepository = resource({
       const current = find(id, userId);
       if (!current) return { error: "ORDER_NOT_FOUND" };
       if (!isOrderActive(current)) return { error: "ORDER_ALREADY_CANCELLED", order: current };
+      if (current.items !== undefined) return { error: "CHECKOUT_ORDER_IMMUTABLE" };
       return save({ ...current, ...changes, revision: current.revision + 1 });
     }
 
     return {
+      ...openCartRepository(save),
       save: async (order: Order) => save(order),
       async list(userId: string, filter: Infer<typeof ListOrders.input>) {
         const orders = forOwner(userId);
@@ -133,6 +138,41 @@ const cancelOrder = http.post(`${ordersPath}/cancel`, CancelOrder, {
   },
 });
 
+const getCart = http.get("/cart", GetCart, {
+  needs,
+  async run({ user, orders }) {
+    return ok(await orders.getCart(user.id));
+  },
+});
+
+const saveCart = http.put("/cart", SaveCart, {
+  needs,
+  effects: ["cart.write"],
+  async run({ input, user, orders, fail }) {
+    const result = await orders.saveCart(user.id, input);
+    return result.error ? fail(result.error) : ok(result.cart);
+  },
+});
+
+const listStock = http.get("/catalog/stock", ListStock, {
+  needs,
+  async run({ orders }) {
+    return ok(await orders.listStock());
+  },
+});
+
+const checkout = http.post("/cart/checkout", Checkout, {
+  needs,
+  effects: ["orders.write", "cart.write", "stock.write"],
+  status: 201,
+  async run({ input, user, orders, fail }) {
+    const result = await orders.checkout(user.id, input);
+    if (result.error === "INSUFFICIENT_STOCK") return fail(result.error, result.details);
+    if (result.error) return fail(result.error);
+    return ok(result.order);
+  },
+});
+
 class Orders {
   @handles(ListOrderPage, { needs, route: { method: "GET", path: `${ordersPath}/history/page` } })
   static async page({ input, user, orders }: HandlerContext<typeof ListOrderPage, typeof needs>) {
@@ -158,5 +198,5 @@ class Orders {
 }
 
 export const orders = handlerModule("orders", Orders, {
-  routes: [createOrder, updateOrder, cancelOrder],
+  routes: [createOrder, updateOrder, cancelOrder, getCart, saveCart, listStock, checkout],
 });

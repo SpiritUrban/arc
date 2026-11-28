@@ -1,7 +1,7 @@
 // Браузерна частина замовлень. Зміна користувача оновлює список,
 // а надсилання форми викликає серверну операцію створення.
 import { each, render, view } from "@arc/framework/web";
-import { isOrderActive, orderTotal, orderUnitPrice, quantityLimits, type Order } from "./contracts.ts";
+import { canChangeOrder, orderTotal, orderUnitPrice, quantityLimits, type Order } from "./contracts.ts";
 import { activeUser } from "../user-selection.ts";
 import {
   allStatuses, cancelListedOrder, createOrder, moveOrderPage, orderPageIndex, orderPageSize,
@@ -16,7 +16,7 @@ function CancelOrderControl({ order }: { order: Order }) {
   const cancel = cancelListedOrder.for(order.id);
   return (
     <>
-      {isOrderActive(order) && (
+      {canChangeOrder(order) && (
         <button
           class="button secondary"
           type="button"

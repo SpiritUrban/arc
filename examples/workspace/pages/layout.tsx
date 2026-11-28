@@ -22,6 +22,7 @@ export default function Layout({ children }: PageLayoutContext) {
           <a class="nav-item" href={ordersPath}>
             <span>▤</span> Замовлення
           </a>
+          <a class="nav-item" href="/cart">Кошик</a>
         </nav>
         <div class="sidebar-bottom">
           <span class="connection-dot"></span>

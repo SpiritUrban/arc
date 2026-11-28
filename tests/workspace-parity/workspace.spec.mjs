@@ -612,6 +612,44 @@ test("ARC refills a server page after an order leaves the active filter", async 
   expect(reads.at(-1)).toMatchObject({ product: last.product.toLowerCase(), offset: 0 });
 });
 
+test("ARC checkout preserves a conflicting cart and refreshes it with stock after success", async ({
+  page,
+  request,
+}, info) => {
+  test.skip(isReact(info));
+  const { user } = await fixture(request, info, "Checkout", []);
+  const saved = await request.put("/cart", {
+    headers: auth(user.id),
+    data: { revision: 0, lines: [{ sku: "notebook", quantity: 9 }, { sku: "paper", quantity: 2 }] },
+  });
+  expect(saved.ok()).toBeTruthy();
+  await page.goto("/cart");
+  await userRow(page, user.name).click();
+  const cart = page.getByRole("region", { name: "Оформлення кошика" });
+  const notebook = cart.getByRole("listitem").filter({ hasText: "Блокнот А5" });
+  const paper = cart.getByRole("listitem").filter({ hasText: "Папір А4" });
+  const checkout = cart.getByRole("button", { name: "Оформити замовлення" });
+  await expect(notebook).toContainText("Доступно 8 · У кошику 9");
+  await checkout.click();
+  await expect(cart.getByRole("alert").filter({ hasText: "Блокнот А5: доступно 8" })).toBeVisible();
+  await expect(notebook).toContainText("Доступно 8 · У кошику 9");
+  await notebook.getByRole("button", { name: "Зменшити" }).click();
+  await expect(notebook).toContainText("У кошику 8");
+
+  const reads = [];
+  page.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if ([transport(info, "cart.get"), transport(info, "stock.list")].includes(path)) reads.push(path);
+  });
+  await checkout.click();
+  await expect(notebook).toContainText("Доступно 0 · У кошику 0");
+  await expect(paper).toContainText("Доступно 10 · У кошику 0");
+  expect(reads.sort()).toEqual(["cart.get", "stock.list"].map((id) => transport(info, id)).sort());
+  await cart.getByRole("link", { name: "Відкрити оформлене замовлення" }).click();
+  await expect(orderDetail(page)).toContainText("Блокнот А5 · 8");
+  await expect(orderDetail(page)).toContainText("Папір А4 · 2");
+});
+
 test("ARC reloads the user list from its retry button", async ({ page }, info) => {
   test.skip(isReact(info), "ARC direct resource refresh binding");
   const list = transport(info, "users.list");

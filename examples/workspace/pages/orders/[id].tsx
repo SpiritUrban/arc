@@ -1,6 +1,6 @@
 import type { RouteParamNames } from "@arc/framework/core";
 import { render, type PageContext } from "@arc/framework/web";
-import { CancelOrder, GetOrder, UpdateOrder, isOrderActive, type Order } from "../../orders/contracts.ts";
+import { CancelOrder, GetOrder, UpdateOrder, canChangeOrder, type Order } from "../../orders/contracts.ts";
 import { orderClient } from "../../orders/client.ts";
 import { OrderFields } from "../../orders/fields.tsx";
 import { orderStatusLabel, orderWriteMessage } from "../../orders/messages.ts";
@@ -22,7 +22,8 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
         <p>Кількість {saved.quantity}</p>
         <p>Сума {money(saved.total)}</p>
         <p>{orderStatusLabel(saved)}</p>
-        {isOrderActive(saved) && (
+        {saved.items && <ul>{saved.items.map((item) => <li>{item.product} · {item.quantity}</li>)}</ul>}
+        {canChangeOrder(saved) && (
           <form onSubmit={cancelOrder}>
             <button class="button secondary" type="submit">
               {render.when(cancelOrder.running, "Скасовуємо…", "Скасувати замовлення")}
@@ -48,7 +49,7 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
           <p class="error" role="alert">
             {orderWriteMessage(cancelOrder(), "cancel")}
           </p>
-          {isOrderActive(order.data()) && (
+          {canChangeOrder(order.data()) && (
             <form data-edit-order novalidate onSubmit={updateOrder}>
               <h2>Редагувати замовлення</h2>
               <OrderFields mutation={updateOrder} savedValues={order.data} />
