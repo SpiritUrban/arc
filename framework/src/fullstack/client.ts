@@ -187,6 +187,8 @@ type RemoteFormOptions<C extends OperationContract> = {
   /** Restore submitted fields to their initial values after success. Defaults to true. */
   resetOnSuccess?: boolean;
   update?: MutationUpdateTarget<Infer<C["output"]>> | readonly MutationUpdateTarget<Infer<C["output"]>>[];
+  /** Apply individual fields of a confirmed response to their own update targets. */
+  updateFrom?: ResponseUpdates<Infer<NoInfer<C>["output"]>>;
   /** Share revision checks for update targets across mutations that return the same entity. */
   entity?: EntityUpdates<Infer<C["output"]>>;
   /** Override the contract errors whose details can drive update. */
@@ -623,8 +625,11 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
     : Array.isArray(options.update)
       ? options.update
       : [options.update as MutationUpdateTarget<Infer<C["output"]>>];
-  const updates = [...(writeDefaults?.update ?? []), ...updateTargets]
-    .map((target) => "capture" in target ? target : target.replace());
+  const updates = [
+    ...[...(writeDefaults?.update ?? []), ...updateTargets]
+      .map((target) => "capture" in target ? target : target.replace()),
+    ...responseUpdates(options.updateFrom),
+  ];
   const updateErrors = new Set<string>(
     typeof updateOnError === "string" ? [updateOnError] : updateOnError ??
       Object.keys(contract.errors).filter((code) => {
@@ -1357,6 +1362,31 @@ export type MutationUpdateTarget<Output> = MutationUpdate<Output> | (GraphDefini
   replace(): MutationUpdate<Output>;
 });
 
+type ResponseUpdates<Output> = {
+  [Field in keyof Output]?: MutationUpdateTarget<Output[Field]> | readonly MutationUpdateTarget<Output[Field]>[];
+};
+
+function responseUpdates<Output>(fields: ResponseUpdates<Output> | undefined): MutationUpdate<Output>[] {
+  type Target = MutationUpdateTarget<Output[keyof Output]>;
+  const entries = Object.entries(fields ?? {}) as [keyof Output, Target | readonly Target[] | undefined][];
+  return entries.flatMap(([field, targets]) => {
+    if (targets === undefined) return [];
+    const list = Array.isArray(targets) ? targets : [targets as Target];
+    return list.map((target) => {
+      const update = "capture" in target ? target : target.replace();
+      return {
+        target: update.target,
+        capture() {
+          const apply = update.capture();
+          return (output: Output, trace: TraceToken) => {
+            if (Object.hasOwn(output as object, field)) apply(output[field], trace);
+          };
+        },
+      };
+    });
+  });
+}
+
 /** Set a writable value from a confirmed mutation response. */
 export function setFrom<Output, Value>(
   target: Writable<Value>,
@@ -1413,6 +1443,9 @@ export type RemoteQuery<C extends OperationContract> =
     ): MutationUpdate<QueryItem<C>>;
     /** Discard cached variants in the captured partition and reread its active query. */
     revalidatePartition(): MutationUpdate<unknown>;
+    /** Combine confirmed data with the snapshot captured when the mutation starts. */
+    merge(combine: (current: Infer<C["output"]>, confirmed: Infer<C["output"]>) => Infer<C["output"]>):
+      MutationUpdate<Infer<C["output"]>>;
   };
 
 type RemoteResourceOptions<C extends OperationContract> = {
@@ -1610,6 +1643,16 @@ function createRemoteResource<C extends OperationContract>(
         capture() {
           const apply = result[captureResourceUpdate]?.();
           return (value, trace) => apply?.(() => value, trace);
+        },
+      };
+    },
+    merge(combine: (current: Infer<C["output"]>, confirmed: Infer<C["output"]>) => Infer<C["output"]>):
+      MutationUpdate<Infer<C["output"]>> {
+      return {
+        target: result,
+        capture() {
+          const apply = result[captureResourceUpdate]?.();
+          return (confirmed, trace) => apply?.((current) => combine(current, confirmed), trace);
         },
       };
     },

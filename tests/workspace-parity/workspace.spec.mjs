@@ -612,7 +612,7 @@ test("ARC refills a server page after an order leaves the active filter", async 
   expect(reads.at(-1)).toMatchObject({ product: last.product.toLowerCase(), offset: 0 });
 });
 
-test("ARC checkout preserves a conflicting cart and refreshes it with stock after success", async ({
+test("ARC applies confirmed checkout changes without rereading cart or stock", async ({
   page,
   request,
 }, info) => {
@@ -637,17 +637,81 @@ test("ARC checkout preserves a conflicting cart and refreshes it with stock afte
   await expect(notebook).toContainText("У кошику 8");
 
   const reads = [];
+  const telemetry = [];
   page.on("request", (req) => {
     const path = new URL(req.url()).pathname;
     if ([transport(info, "cart.get"), transport(info, "stock.list")].includes(path)) reads.push(path);
+    if (path === "/_arc/telemetry") telemetry.push(...req.postDataJSON().events);
   });
+  const submission = page.waitForRequest((req) =>
+    new URL(req.url()).pathname === transport(info, "cart.checkout"));
   await checkout.click();
   await expect(notebook).toContainText("Доступно 0 · У кошику 0");
   await expect(paper).toContainText("Доступно 10 · У кошику 0");
-  expect(reads.sort()).toEqual(["cart.get", "stock.list"].map((id) => transport(info, id)).sort());
+  expect(reads).toEqual([]);
+  const trace = (await submission).headers()["x-arc-trace-id"];
+  await expect.poll(() => telemetry
+    .filter((event) => event.traceId === trace && event.type === "resource.updated")
+    .map((event) => event.node)
+    .filter((node) => node === "cart.get.query" || node === "stock.list.query")
+    .sort()).toEqual(["cart.get.query", "stock.list.query"]);
   await cart.getByRole("link", { name: "Відкрити оформлене замовлення" }).click();
   await expect(orderDetail(page)).toContainText("Блокнот А5 · 8");
   await expect(orderDetail(page)).toContainText("Папір А4 · 2");
+});
+
+test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({
+  page,
+  request,
+}, info) => {
+  test.skip(isReact(info));
+  const { user: original } = await fixture(request, info, "LateCheckout", []);
+  const { user: newer } = await fixture(request, info, "NewerCheckout", []);
+  const readStock = await request.get("/catalog/stock", { headers: auth(original.id) });
+  expect(readStock.ok()).toBeTruthy();
+  const before = (await readStock.json()).find((item) => item.sku === "paper").available;
+  for (const [owner, quantity] of [[original.id, 2], [newer.id, 3], [demo, 1]]) {
+    const saved = await request.put("/cart", {
+      headers: auth(owner),
+      data: { revision: 0, lines: [{ sku: "paper", quantity }] },
+    });
+    expect(saved.ok()).toBeTruthy();
+  }
+  await page.goto("/cart");
+  await userRow(page, original.name).click();
+  const cart = page.getByRole("region", { name: "Оформлення кошика" });
+  const paper = cart.getByRole("listitem").filter({ hasText: "Папір А4" });
+  const checkout = cart.getByRole("button", { name: "Оформити замовлення" });
+  await expect(paper).toContainText(`Доступно ${before} · У кошику 2`);
+
+  const older = await hold(page, transport(info, "cart.checkout"),
+    (req) => req.headers().authorization === `Bearer ${original.id}`, { delayResponse: true });
+  try {
+    await checkout.click();
+    await older.request;
+    const latest = await request.post("/cart/checkout", {
+      headers: auth(newer.id),
+      data: { requestId: crypto.randomUUID(), revision: 1 },
+    });
+    expect(latest.status()).toBe(201);
+    await userRow(page, "Demo User").click();
+    await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 1`);
+    await older.release();
+    await expect(checkout).toBeEnabled();
+    await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 1`);
+
+    const originalCart = await hold(page, transport(info, "cart.get"),
+      (req) => req.headers().authorization === `Bearer ${original.id}`);
+    try {
+      await userRow(page, original.name).click();
+      await originalCart.request;
+      await expect(paper).toContainText(`Доступно ${before - 5} · У кошику 0`);
+    } finally {
+      await originalCart.release();
+    }
+  } finally {
+    await older.release();
+  }
 });
 
 test("ARC reloads the user list from its retry button", async ({ page }, info) => {

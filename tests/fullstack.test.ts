@@ -347,6 +347,10 @@ test("mutation updates can copy a response field into state", async () => {
     mutation(write, { update: setFrom(selected, "email") });
     // @ts-expect-error The response count cannot be written to string state.
     mutation(write, { update: setFrom(count, "count") });
+    // @ts-expect-error The response ID is not a complete list.
+    mutation(write, { updateFrom: { id: rows } });
+    // @ts-expect-error The response does not contain an email.
+    mutation(write, { updateFrom: { email: rows } });
   }
   const save = mutation(write, {
     update: [setFrom(selected, "id"), setFrom(count, (output) => String(output.count))],

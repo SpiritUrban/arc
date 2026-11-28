@@ -1,16 +1,11 @@
 import { derive, each, render, state, view } from "@arc/framework/web";
-import { orderClient } from "../orders/client.ts";
 import { quantityLimits } from "../orders/contracts.ts";
 import { orderDetailPath } from "../orders/paths.ts";
 import { selectedUser } from "../user-selection.ts";
 import { failureMessage } from "../ui.ts";
-import { Checkout, GetCart, ListStock, SaveCart } from "./contracts.ts";
+import { cart, checkout, save, stock } from "./client.ts";
 
-const cart = orderClient.query(GetCart, { cache: true, partition: (owner) => owner });
-const stock = orderClient.query(ListStock);
 const products = stock.dataOr([]);
-const save = orderClient.mutation(SaveCart, { update: cart });
-const checkout = orderClient.mutation(Checkout, { update: cart.revalidatePartition(), refresh: stock });
 const rows = stock.select("cart-quantities", cart.data, (items, current) =>
   (items ?? []).map((item) => ({
     ...item,
@@ -72,8 +67,8 @@ export const CartPage = view({
           onClick={placeOrder}>
           {render.when(checkout.running, "Оформлюємо…", "Оформити замовлення")}
         </button>
-        {render.present(checkout.result, (result) => result.ok && result.value.userId === selectedUser()
-          ? <p><a href={orderDetailPath(result.value.id)}>Відкрити оформлене замовлення</a></p>
+        {render.present(checkout.result, (result) => result.ok && result.value.order.userId === selectedUser()
+          ? <p><a href={orderDetailPath(result.value.order.id)}>Відкрити оформлене замовлення</a></p>
           : null)}
         <p class="error" role="alert">{failureMessage(cart.error() ?? stock.error())}</p>
         {render.present(checkout.result, (result) => checkoutOwner() === selectedUser() &&

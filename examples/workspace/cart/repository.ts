@@ -6,10 +6,11 @@ import type { Checkout, GetCart, ListStock } from "./contracts.ts";
 type Cart = Infer<typeof GetCart.output>;
 type StockItem = Infer<typeof ListStock.output>[number];
 type CheckoutInput = Infer<typeof Checkout.input>;
+type CheckoutResult = Infer<typeof Checkout.output>;
 
 export function openCartRepository(saveOrder: (order: Order) => Order) {
   const carts = new Map<string, Cart>();
-  const receipts = new Map<string, { revision: number; order: Order }>();
+  const receipts = new Map<string, { revision: number; result: CheckoutResult }>();
   const stock = new Map<string, StockItem>([
     ["notebook", { sku: "notebook", product: "Блокнот А5", available: 8, revision: 1 }],
     ["paper", { sku: "paper", product: "Папір А4", available: 12, revision: 1 }],
@@ -36,7 +37,7 @@ export function openCartRepository(saveOrder: (order: Order) => Order) {
     const receipt = receipts.get(key);
     if (receipt) {
       return receipt.revision === input.revision
-        ? { order: receipt.order }
+        ? { result: receipt.result }
         : { error: "CHECKOUT_KEY_REUSED" } as const;
     }
     const cart = getCart(owner);
@@ -62,12 +63,17 @@ export function openCartRepository(saveOrder: (order: Order) => Order) {
       cancelled: false,
       items,
     });
-    for (const { sku, quantity, stock: item } of lines) {
-      stock.set(sku, { ...item, available: item.available - quantity, revision: item.revision + 1 });
-    }
-    carts.set(owner, { revision: cart.revision + 1, lines: [] });
-    receipts.set(key, { revision: input.revision, order });
-    return { order };
+    const changedStock = lines.map(({ quantity, stock: item }) => ({
+      ...item,
+      available: item.available - quantity,
+      revision: item.revision + 1,
+    }));
+    const emptyCart: Cart = { revision: cart.revision + 1, lines: [] };
+    for (const item of changedStock) stock.set(item.sku, item);
+    carts.set(owner, emptyCart);
+    const result = { order, cart: emptyCart, stock: changedStock };
+    receipts.set(key, { revision: input.revision, result });
+    return { result };
   }
 
   return {

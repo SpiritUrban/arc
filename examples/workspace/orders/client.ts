@@ -1,7 +1,6 @@
 import { entityUpdates, remoteApi } from "@arc/framework/fullstack";
 import { derive, state } from "@arc/framework/web";
 import { selectedUser } from "../user-selection.ts";
-import { Checkout } from "../cart/contracts.ts";
 import { CancelOrder, CreateOrder, GetOrder, ListOrderPage, ListOrders, UpdateOrder, compareOrderIds, matchesOrderStatus } from "./contracts.ts";
 import type { orderStatuses } from "./messages.ts";
 
@@ -69,20 +68,24 @@ export const ordersPageData = remoteApi({
   partition: ({ owner }) => owner,
   input: ({ input }) => input,
 });
+const updateOrderHistory = [
+  ordersHistory.reconcileBy("id", { includes: matchesOrderStatus, compare: compareOrderIds }),
+  ordersPageData.revalidatePartition(),
+];
+const insertOrder = ordersData.insertBy();
+export const checkoutOrderUpdates = [insertOrder, ...updateOrderHistory];
+
 const order = entityUpdates({
   read: GetOrder,
   key: ({ userId, id }) => [userId, id],
   revision: ({ revision }) => revision,
-  update: [
-    ordersHistory.reconcileBy("id", { includes: matchesOrderStatus, compare: compareOrderIds }),
-    ordersPageData.revalidatePartition(),
-  ],
+  update: updateOrderHistory,
 });
 export const orderClient = remoteApi({
   bearer: selectedUser,
   key: true,
   writes: [
-    order.writes([CreateOrder, Checkout], [ordersData.insertBy()]),
+    order.writes([CreateOrder], [insertOrder]),
     order.writes([UpdateOrder, CancelOrder], [ordersData.replaceBy()]),
   ],
 });
