@@ -151,7 +151,7 @@ export async function buildSite(outDir = join(siteDir, "dist")) {
   function targetLink(target, from, to) {
     if (/^(https?:|mailto:|#)/.test(target)) return target;
     const [path, hash] = target.split("#");
-    const file = resolve(dirname(from), path);
+    const file = resolve(dirname(from), decodeURIComponent(path));
     if (!file.startsWith(repo + "/"))
       throw Error(`Link outside repository: ${target}`);
     const dest = route(file);
@@ -292,7 +292,11 @@ export async function buildSite(outDir = join(siteDir, "dist")) {
   for (const [file, url] of sources) {
     const text = await readFile(file, "utf8");
     const root = "../".repeat(url.split("/").length - 1);
-    const body = `<main class="source-page article" id="content"><div class="article-kicker">ARC / SOURCE</div><h1>${escape(relative(repo, file))}</h1><p>Файл із репозиторію, включений до статичної збірки.</p><div class="code-block"><div class="code-toolbar"><span>${escape(extname(file).slice(1))}</span><button data-copy>Копіювати</button></div><pre>${highlightCode(text, extname(file).slice(1))}</pre></div></main>`;
+    const extension = extname(file).slice(1);
+    const content = extension === "md"
+      ? markdown(text, file, url).html
+      : `<div class="code-block"><div class="code-toolbar"><span>${escape(extension)}</span><button data-copy>Копіювати</button></div><pre>${highlightCode(text, extension)}</pre></div>`;
+    const body = `<main class="source-page article" id="content"><div class="article-kicker">ARC / SOURCE</div><h1>${escape(relative(repo, file))}</h1><p>Файл із репозиторію, включений до статичної збірки.</p>${content}</main>`;
     await mkdir(dirname(join(outDir, url)), { recursive: true });
     await writeFile(
       join(outDir, url),

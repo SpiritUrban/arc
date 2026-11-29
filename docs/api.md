@@ -189,6 +189,14 @@ Legacy `queue(app, op, options)` та `schedule(app, op, options)` лишают�
 
 Повні сигнатури browser API та практичні приклади: [Web](web/getting-started.md), [remote](fullstack/remote-operations.md). Server `resource` і browser `webResource` мають різну semantics; fullstack imports не вводять двозначний resource alias.
 
+| API | Коли використовувати |
+| --- | --- |
+| `mutation(contract, { updateFrom })` | Коли поля підтвердженої відповіді оновлюють різні запити. Ціль може використати повне значення або об’єднати його з кешем. |
+| `query.merge(combine)` | Коли запит має застосувати підтверджені дані до наявного результату, наприклад порівняти ревізії окремих записів. |
+| `mutation(contract, { affects })` | Коли сервер має обчислити актуальний результат після запису. Запити з `cache: true` і `partition` перечитуються у захопленій області, якщо вона ще активна. |
+
+[Наскрізний приклад оформлення кошика](fullstack/remote-operations.md#операція-з-кількома-результатами)
+
 ## Browser lifecycle і binding API
 
 | API                                                      | Поточна semantics                                                      |

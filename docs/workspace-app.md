@@ -1,6 +1,6 @@
 # ARC Workspace — fullstack-приклад
 
-ARC Workspace — приклад застосунку для роботи з користувачами та замовленнями. Він показує, як доменні операції поєднують спільні контракти, серверну логіку, репозиторій і frontend. Після створення чи редагування користувача ARC оновлює список; для замовлення редагування оновлює detail query.
+ARC Workspace — приклад застосунку для роботи з користувачами, замовленнями й кошиком. Він показує, як доменні операції поєднують спільні контракти, серверну логіку, репозиторії та інтерфейс. Оформлення кошика демонструє, як одна відповідь оновлює кілька запитів.
 
 ## Запуск
 
@@ -30,8 +30,15 @@ npm test
 6. Переглянути історію, кількість і суму замовлень; фільтрувати таблицю за назвою товару та статусом. Підсумки рахують усі замовлення, незалежно від фільтрів. Перемикання користувача завантажує його замовлення; попередня projection приховується одразу.
 7. Скасувати замовлення з історії або сторінки деталей. Сервер перевіряє власника й поточний статус; після успіху detail і список показують «Скасовано».
 8. Відкрити деталі замовлення, змінити товар або кількість і зберегти. Під час збереження кнопка показує стан дії; detail query одразу приймає відповідь `UpdateOrder`. Скасоване замовлення редагувати не можна.
+9. Вибрати користувача, відкрити «Кошик», додати товари й оформити замовлення. Сторінка показує залишки та кількості в кошику. Після оформлення можна відкрити замовлення з усіма позиціями й переглянути оновлений залишок на екрані замовлень.
 
 Початковий користувач — Demo User. Repositories in-memory: перезапуск server скидає зміни. Вибір користувача — демонстраційна авторизація Bearer UUID, яку вже використовував backend; login/password та production identity не реалізовані.
+
+## Як працює оформлення
+
+Кошик і замовлення належать вибраному користувачу, а залишки спільні. Сховище в пам’яті в одному синхронному кроці перевіряє ревізію кошика й наявність усіх позицій, створює замовлення, списує залишки та очищає кошик. За нестачі товару інтерфейс показує проблемні позиції й зберігає кількості. Якщо клієнт втратив успішну відповідь, повтор із тим самим ідентифікатором спроби повертає збережений результат. Замовлення з кошика доступне для перегляду. Дії редагування й скасування для нього відкладені до визначення правил зміни залишків.
+
+Клієнт зіставляє поля `order`, `cart` і `stock` з цілями в `updateFrom`. Для кошика й залишків `query.merge()` застосовує новіші ревізії. Екран замовлень підключає той самий запит залишків. [Контракти оформлення](../examples/workspace/cart/contracts.ts) · [Оголошення клієнта](../examples/workspace/cart/client.ts) · [Порівняння підходів](roadmap-0.11.md#другий-екран-і-вибір-для-workspace)
 
 ## Структура та graph
 
@@ -42,6 +49,7 @@ npm test
 - `examples/workspace/user-selection.ts` — спільний браузерний стан вибору та дані користувача.
 - `examples/workspace/users/page.tsx` — пошук, вибір, створення та редагування користувачів через `mutation`.
 - `examples/workspace/orders/page.tsx` — список замовлень через `query`, форма через `mutation` і підсумки для вибраного користувача.
+- `examples/workspace/cart/repository.ts` і `examples/workspace/cart/page.tsx` — збереження й оформлення кошика та екран `/cart`. Компонент `stock-availability.tsx` показує спільний залишок на екрані замовлень.
 - `examples/workspace/pages/layout.tsx` і `styles.ts` — спільна оболонка, меню та стилі. `pages/index.tsx` описує вміст огляду.
 - `examples/workspace/pages/orders/[id].tsx` читає `GetOrder` за параметром маршруту й редагує замовлення через `UpdateOrder`.
 - `app.ts` підключає `web: "./pages"`. Файли каталогу задають огляд на `/`, список на `/orders` і деталі на `/orders/:id`. За прямим посиланням операція `GetOrder` показує замовлення лише вибраному власнику.
@@ -56,7 +64,7 @@ workspace.selected-user
   → orders.list.query → orders.list [server] → auth.currentUser / orders.repository
 orders.create.submit.fields.product / orders.create.submit.fields.quantity
   → orders.create.submit → orders.create.submit.remote → orders.create [server]
-    INVALIDATES → orders.list.query
+    UPDATES → orders.list.query
 users.update.submit → users.update.submit.remote → users.update [server]
   UPDATES → users.list.query
 page:pages/orders/[id] → page:pages/orders/[id].orders.update.submit → …submit.remote → orders.update [server]
@@ -64,6 +72,8 @@ page:pages/orders/[id] → page:pages/orders/[id].orders.update.submit → …su
 page:pages/orders/[id] → page:pages/orders/[id].orders.cancel.submit → …submit.remote → orders.cancel [server]
   UPDATES → page:pages/orders/[id].orders.get.query + orders.list.query
 orders.list.query → orders.list.query.data → orders.list.query.select.visible → DOM bindings підсумку
+cart.checkout.submit → cart.checkout.submit.remote → cart.checkout → orders.repository.checkout
+  UPDATES → cart.get.query + stock.list.query + запити історії замовлень
 ```
 
 Після створення профілю ARC додає підтверджений запис до завантаженого списку. Якщо перше читання ще триває, ARC застосовує вставку до його результату або один раз повторює читання після помилки.
@@ -82,7 +92,7 @@ Browser bundle містить shared contracts та UI, але не repositories
 
 Почніть із покрокового посібника про frontend. [Як писати frontend](web/writing-frontend.md) · [Форми й події](web/forms-and-events.md) · [Життєвий цикл](web/lifecycle.md) · [Тести](web/testing.md)
 
-Для нової операції оголосіть спільний контракт із `expose: { web: true }` і реалізуйте його на сервері. Для читання використайте `query`. Для запису прив’яжіть `mutation` до `onSubmit` та вкажіть запити для оновлення в `refresh`. Полям, потрібним лише під час надсилання, достатньо HTML-атрибута `name`.
+Для нової операції оголосіть спільний контракт із `expose: { web: true }` і реалізуйте його на сервері. Для читання використайте `query`, для запису прив’яжіть `mutation` до `onSubmit`. Виберіть `update` для підтвердженого запису, `updateFrom` для окремих полів відповіді або `affects` для повторного читання в захопленій області кешу. Полям, потрібним лише під час надсилання, достатньо HTML-атрибута `name`. [Приклади оновлення запитів](fullstack/remote-operations.md#операція-з-кількома-результатами)
 
 Для форми редагування на detail-сторінці передайте `update: order.replace()` у `mutation`: успішна відповідь замінить поточні дані запиту без додаткового GET. Якщо форма міститься в умовній JSX-гілці, action усе одно залишається в графі до завантаження даних.
 
