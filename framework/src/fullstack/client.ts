@@ -1381,6 +1381,11 @@ type DefaultRowKeyArgument<Row> = [Row] extends [never]
 
 type RowKeyArgument<Row> = [field: RowKey<Row>] | DefaultRowKeyArgument<Row>;
 
+type ReconcileOptions<C extends OperationContract> = {
+  includes?: (row: QueryItem<C>, input: Infer<C["input"]>) => boolean;
+  compare?: (left: QueryItem<C>, right: QueryItem<C>) => number;
+};
+
 type MutationUpdate<Row> = {
   readonly target: GraphDefinition;
   capture(): (row: Row, trace: TraceToken) => void;
@@ -1461,10 +1466,7 @@ export type RemoteQuery<C extends OperationContract> =
     /** Reconcile a confirmed row with every loaded list in the captured cache partition. */
     reconcileBy<Field extends RowKey<QueryItem<C>>>(
       field: Field,
-      options: {
-        includes: (row: QueryItem<C>, input: Infer<C["input"]>) => boolean;
-        compare: (left: QueryItem<C>, right: QueryItem<C>) => number;
-      },
+      options?: ReconcileOptions<C>,
     ): MutationUpdate<QueryItem<C>>;
     /** Discard cached variants in the captured partition and reread its active query. */
     revalidatePartition(): MutationUpdate<unknown>;
@@ -1717,10 +1719,7 @@ function createRemoteResource<C extends OperationContract>(
     },
     reconcileBy<Field extends RowKey<QueryItem<C>>>(
       field: Field,
-      { includes, compare }: {
-        includes: (row: QueryItem<C>, input: Infer<C["input"]>) => boolean;
-        compare: (left: QueryItem<C>, right: QueryItem<C>) => number;
-      },
+      { includes, compare }: ReconcileOptions<C> = {},
     ): MutationUpdate<QueryItem<C>> {
       if (!options.cache || !options.partition)
         throw new TypeError("reconcileBy requires a cached query with a partition");
@@ -1731,7 +1730,7 @@ function createRemoteResource<C extends OperationContract>(
           return (row, trace) => apply?.((data, input) => {
             if (!Array.isArray(data)) return data;
             const index = data.findIndex((item: QueryItem<C>) => Object.is(item[field], row[field]));
-            if (!includes(row, input)) {
+            if (includes && !includes(row, input)) {
               if (index < 0) return data;
               const next = data.slice();
               next.splice(index, 1);
@@ -1740,7 +1739,8 @@ function createRemoteResource<C extends OperationContract>(
             const next = data.slice();
             if (index < 0) next.push(row);
             else next[index] = row;
-            return next.sort(compare) as Infer<C["output"]>;
+            if (compare) next.sort(compare);
+            return next as Infer<C["output"]>;
           }, trace);
         },
       };

@@ -82,8 +82,7 @@ export const order = entityUpdates({
   revision: ({ revision }) => revision,
   update: updateOrderHistory,
 });
-// The full list preserves the repository's insertion order.
-export const reconcileOrder = ordersData.reconcileBy("id", { includes: () => true, compare: () => 0 });
+export const reconcileOrder = ordersData.reconcileBy("id");
 export const orderClient = remoteApi({
   bearer: selectedUser,
   key: true,
