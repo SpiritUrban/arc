@@ -77,7 +77,7 @@ operation({id:'typed',input:s.object({n:s.int()}),output:s.int(),errors:{MISSING
     join(temp, "consumer-effects.ts"),
     `import assert from 'node:assert/strict';
 import { operationContract, s } from '@arc/framework/core';
-import { remoteApi } from '@arc/framework/fullstack';
+import { entityUpdates, remoteApi } from '@arc/framework/fullstack';
 
 const input = s.object({});
 const readOrder = operationContract({ id: 'consumer.order', input, output: s.string() });
@@ -107,8 +107,9 @@ export async function verifyEffects() {
   });
   const order = client.query(readOrder, { cache: true, partition: () => 'owner' });
   const stock = client.query(readStock, { cache: true, partition: () => 'catalog' });
+  const orderUpdate = entityUpdates({ read: readOrder, key: () => ['order'], revision: () => 1, update: [order] });
   const place = client.mutation(checkout, {
-    updateFrom: { order, stock: stock.merge((_, confirmed) => confirmed) },
+    updateFrom: { order: orderUpdate.fromResponse(), stock: stock.merge((_, confirmed) => confirmed) },
   });
   const refresh = client.mutation(restock, { affects: [stock] });
   if (false) {
@@ -116,6 +117,8 @@ export async function verifyEffects() {
     client.mutation(checkout, { updateFrom: { order: stock } });
     // @ts-expect-error The field is absent from the response contract.
     client.mutation(checkout, { updateFrom: { unknown: order } });
+    // @ts-expect-error A number response field cannot update the order entity.
+    client.mutation(checkout, { updateFrom: { stock: orderUpdate.fromResponse() } });
   }
 
   try {

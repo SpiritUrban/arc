@@ -13,7 +13,7 @@ import {
   type HandlerContext,
 } from "@arc/framework/server";
 import { currentUser } from "../auth.ts";
-import { Checkout, GetCart, ListStock, SaveCart } from "../cart/contracts.ts";
+import { CancelCheckoutOrder, Checkout, GetCart, ListStock, SaveCart } from "../cart/contracts.ts";
 import { openCartRepository } from "../cart/repository.ts";
 import { ListOrders, ListOrderPage, GetOrder, CreateOrder, UpdateOrder, CancelOrder, compareOrderIds, isOrderActive, matchesOrderStatus, orderTotal, type Order, type OrderFormInput } from "./contracts.ts";
 import { orderDetailPattern, ordersPath } from "./paths.ts";
@@ -41,7 +41,7 @@ function orderChangeResult(result: OrderChange, fail: Fail<typeof UpdateOrder.er
 const ordersRepository = resource({
   id: "orders.repository",
   // ARC записує виклики цих методів у трасу. Їх можна побачити в Stand.
-  instrument: ["save", "list", "page", "find", "update", "cancel", "getCart", "saveCart", "listStock", "checkout"],
+  instrument: ["save", "list", "page", "find", "update", "cancel", "getCart", "saveCart", "listStock", "checkout", "cancelCheckoutOrder"],
   // effects описує побічні ефекти в метаданих ARC. Сам запис виконує метод save.
   effects: ["memory.write"],
   open: () => {
@@ -74,7 +74,7 @@ const ordersRepository = resource({
     }
 
     return {
-      ...openCartRepository(save),
+      ...openCartRepository(save, find),
       save: async (order: Order) => save(order),
       async list(userId: string, filter: Infer<typeof ListOrders.input>) {
         const orders = forOwner(userId);
@@ -173,6 +173,15 @@ const checkout = http.post("/cart/checkout", Checkout, {
   },
 });
 
+const cancelCheckoutOrder = http.post("/cart/orders/cancel", CancelCheckoutOrder, {
+  needs,
+  effects: ["orders.write", "stock.write"],
+  async run({ input, user, orders, fail }) {
+    const result = await orders.cancelCheckoutOrder(input.id, user.id);
+    return result.error ? fail(result.error) : ok(result.result);
+  },
+});
+
 class Orders {
   @handles(ListOrderPage, { needs, route: { method: "GET", path: `${ordersPath}/history/page` } })
   static async page({ input, user, orders }: HandlerContext<typeof ListOrderPage, typeof needs>) {
@@ -198,5 +207,5 @@ class Orders {
 }
 
 export const orders = handlerModule("orders", Orders, {
-  routes: [createOrder, updateOrder, cancelOrder, getCart, saveCart, listStock, checkout],
+  routes: [createOrder, updateOrder, cancelOrder, getCart, saveCart, listStock, checkout, cancelCheckoutOrder],
 });

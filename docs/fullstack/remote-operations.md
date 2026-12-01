@@ -295,14 +295,20 @@ const cancelOrder = mutation(CancelOrder);
 У Workspace оформлення кошика повертає замовлення, стан кошика й змінені залишки. У `updateFrom` ключі відповідають полям вихідної схеми, а значення задають цілі для кожного поля.
 
 ```ts
+const updateOrder = order.fromResponse(reconcileOrder);
 const checkout = orderClient.mutation(Checkout, {
   updateFrom: {
-    order: checkoutOrderUpdates,
+    order: updateOrder,
     cart: updateCart,
     stock: updateStock,
   },
 });
+const cancel = orderClient.mutation(CancelCheckoutOrder, {
+  updateFrom: { order: updateOrder, stock: updateStock },
+});
 ```
+
+Як ціль поля можна передати `entity.fromResponse(...targets)`. Вона застосовує спільні цілі з `entityUpdates({ update })` і додаткові цілі для цієї відповіді. Операції, що використовують ту саму сутність через `fromResponse` або `writes`, зіставляють ревізії запису протягом одночасних запитів. Якщо поле містить старішу ревізію, ARC пропускає цілі цього поля, а інші поля обробляє за їхніми правилами. Stand показує `stale_revision` у трасі мутації.
 
 Оновлення кошика й залишків використовують `query.merge()` із перевіркою ревізій. Кошик захоплює ключ вибраного власника під час відправлення, а залишки мають спільний ключ каталогу. Новий екран може підключити той самий запит залишків і отримати узгоджені дані. [Клієнт кошика](../../examples/workspace/cart/client.ts)
 

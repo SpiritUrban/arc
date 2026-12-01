@@ -20,7 +20,7 @@ import {
   telemetryTransport,
   type RemoteQuery,
 } from "../framework/src/fullstack/client.ts";
-import { operationContract } from "../framework/src/core-entry.ts";
+import { operationContract, type Infer } from "../framework/src/core-entry.ts";
 import { jsx, reactiveEvent } from "../framework/src/web/jsx-runtime.ts";
 import { state, tick } from "../framework/src/web/reactive.ts";
 import { pageView, view } from "../framework/src/web/view.ts";
@@ -417,6 +417,52 @@ test("mutation updates can copy a response field into state", async () => {
   } finally {
     save.dispose();
     selected.dispose();
+    count.dispose();
+  }
+});
+
+test("entity response fields share revisions across mutations without blocking other fields", async () => {
+  const row = s.object({ id: s.string(), revision: s.int() });
+  const input = s.object({});
+  const first = operationContract({
+    id: "entity-fields.first", input, output: s.object({ order: row, count: s.int() }),
+  });
+  const second = operationContract({
+    id: "entity-fields.second", input, output: s.object({ order: row }),
+  });
+  const saved = state({ id: "entity-fields.order", initial: 0 });
+  const count = state({ id: "entity-fields.count", initial: 0 });
+  const order = entityUpdates({
+    key: (value: Infer<typeof row>) => [value.id],
+    revision: (value) => value.revision,
+    update: [setFrom(saved, (value: Infer<typeof row>) => value.revision)],
+  });
+  let sendFirst!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { sendFirst = resolve; });
+  const value = (revision: number) => ({ id: "same", revision });
+  const start = mutation(first, {
+    updateFrom: { order: order.fromResponse(), count: setFrom(count, (confirmed: number) => confirmed) },
+    fetch: () => pending,
+  });
+  const finish = mutation(second, {
+    updateFrom: { order: order.fromResponse() },
+    fetch: async () => Response.json({ ok: true, value: { order: value(2) } }),
+  });
+  if (false) {
+    // @ts-expect-error The count field does not contain an order.
+    mutation(first, { updateFrom: { count: order.fromResponse() } });
+  }
+  try {
+    const older = start.run({});
+    assert.equal((await finish.run({})).ok, true);
+    sendFirst(Response.json({ ok: true, value: { order: value(1), count: 8 } }));
+    assert.equal((await older).ok, true);
+    assert.equal(saved(), 2);
+    assert.equal(count(), 8);
+  } finally {
+    start.dispose();
+    finish.dispose();
+    saved.dispose();
     count.dispose();
   }
 });

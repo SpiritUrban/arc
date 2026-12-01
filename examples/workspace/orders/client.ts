@@ -35,6 +35,7 @@ export const ordersData = remoteApi({
   cache: true,
   enabled: (_owner, paginated) => !paginated,
   key: (owner) => owner,
+  partition: (owner) => owner,
 });
 const historyClient = remoteApi({
   from: [selectedUser, orderStatusFilter, paginatedOrders],
@@ -73,20 +74,22 @@ const updateOrderHistory = [
   ordersPageData.revalidatePartition(),
 ];
 const insertOrder = ordersData.insertBy();
-export const checkoutOrderUpdates = [insertOrder, ...updateOrderHistory];
+const replaceOrder = ordersData.replaceBy();
 
-const order = entityUpdates({
+export const order = entityUpdates({
   read: GetOrder,
   key: ({ userId, id }) => [userId, id],
   revision: ({ revision }) => revision,
   update: updateOrderHistory,
 });
+// The full list preserves the repository's insertion order.
+export const reconcileOrder = ordersData.reconcileBy("id", { includes: () => true, compare: () => 0 });
 export const orderClient = remoteApi({
   bearer: selectedUser,
   key: true,
   writes: [
     order.writes([CreateOrder], [insertOrder]),
-    order.writes([UpdateOrder, CancelOrder], [ordersData.replaceBy()]),
+    order.writes([UpdateOrder, CancelOrder], [replaceOrder]),
   ],
 });
 

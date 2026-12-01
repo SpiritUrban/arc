@@ -630,8 +630,8 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
   const updates = [
     ...[...(writeDefaults?.update ?? []), ...updateTargets]
       .map((target) => "capture" in target ? target : target.replace()),
-    ...responseUpdates(options.updateFrom),
   ];
+  const responses = responseUpdates(options.updateFrom);
   const affected = [...new Set(options.affects)].map((query) => query.revalidatePartition());
   const updateErrors = new Set<string>(
     typeof updateOnError === "string" ? [updateOnError] : updateOnError ??
@@ -703,18 +703,34 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
     invalidates: refresh,
     async run(request, ctx) {
       const apply = updates.map((update) => update.capture());
+      const captureResponses = responses.map(({ field, entity, updates }) => ({
+        field,
+        entity,
+        apply: updates.map((update) => update.capture()),
+      }));
       const revalidate = affected.map((target) => target.capture());
       async function execute(input: Infer<C["input"]>, reset?: () => void) {
         const write = entity?.[beginEntityUpdate]();
+        const responseWrites = new Map<EntityUpdates<any>, ReturnType<EntityUpdates<any>[typeof beginEntityUpdate]>>();
+        for (const { entity } of captureResponses) {
+          if (entity && !responseWrites.has(entity)) responseWrites.set(entity, entity[beginEntityUpdate]());
+        }
+        function accepted(stale: ReturnType<NonNullable<typeof write>["confirm"]>) {
+          if (!stale) return true;
+          browserEvent(telemetry, id, "action.update", ctx.trace, {
+            data: { applied: false, reason: "stale_revision", ...stale },
+          });
+          return false;
+        }
         function applyConfirmed(value: Infer<C["output"]>) {
-          const stale = write?.confirm(value);
-          if (stale) {
-            browserEvent(telemetry, id, "action.update", ctx.trace, {
-              data: { applied: false, reason: "stale_revision", ...stale },
-            });
-            return;
-          }
+          if (!accepted(write?.confirm(value))) return;
           for (const update of apply) update(value, ctx.trace);
+          for (const { field, entity, apply } of captureResponses) {
+            if (!Object.hasOwn(value as object, field)) continue;
+            const row = value[field];
+            if (entity && !accepted(responseWrites.get(entity)?.confirm(row))) continue;
+            for (const update of apply) update(row, ctx.trace);
+          }
         }
         try {
           const result = await client.call(input, ctx);
@@ -733,6 +749,7 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
           return result;
         } finally {
           write?.finish();
+          for (const response of responseWrites.values()) response.finish();
         }
       }
       if (request && directInput in request) {
@@ -772,9 +789,10 @@ function buildRemoteForm<C extends OperationContract, Field extends string>(
     client.activate(telemetry);
     activate(next);
   };
-  if (updates.length || affected.length) submit.relations = [
+  const updateRelations = [...updates, ...responses.flatMap(({ updates }) => updates)];
+  if (updateRelations.length || affected.length) submit.relations = [
     ...(submit.relations ?? []),
-    ...updates.map((update) => ({ to: update.target, kind: "UPDATES" as const })),
+    ...updateRelations.map((update) => ({ to: update.target, kind: "UPDATES" as const })),
     ...affected.map((target) => ({ to: target.target, kind: "INVALIDATES" as const })),
   ];
   if (!fieldOptions) {
@@ -1057,6 +1075,11 @@ function querySourceKey(values: readonly unknown[]) {
 const beginEntityUpdate = Symbol("ARC entity update");
 const entityWrite = Symbol("ARC entity write");
 const entityKey = Symbol("ARC entity key");
+const entityResponse = Symbol("ARC entity response");
+export type EntityResponse<Row> = {
+  [entityResponse]: EntityUpdates<Row>;
+  updates: readonly MutationUpdateTarget<Row>[];
+};
 export type EntityWrite<
   Read extends OperationContract | undefined = OperationContract | undefined,
   Contracts extends readonly OperationContract[] = readonly OperationContract[],
@@ -1071,6 +1094,8 @@ export type EntityWrite<
 export type EntityUpdates<Row, Read extends OperationContract<unknown, Row> | undefined =
   OperationContract<unknown, Row> | undefined> = {
   [entityKey](row: Row): string;
+  /** Apply a response field using the entity revision and shared update targets. */
+  fromResponse(...update: MutationUpdateTarget<Row>[]): EntityResponse<Row>;
   /** Declare the shared update targets for operations that return this entity. */
   writes<const Contracts extends readonly OperationContract<unknown, Row>[]>(
     contracts: Contracts,
@@ -1111,6 +1136,9 @@ export function entityUpdates<Row>({
   const confirmed = new Map<string, number>();
   const entity: EntityUpdates<Row> = {
     [entityKey]: (row) => querySourceKey(key(row)),
+    fromResponse(...update) {
+      return { [entityResponse]: entity, updates: [...sharedUpdates, ...update] };
+    },
     writes(contracts, update) {
       return { [entityWrite]: true, contracts, read, entity, update: [...sharedUpdates, ...update] };
     },
@@ -1369,27 +1397,24 @@ export type MutationUpdateTarget<Output> = MutationUpdate<Output> | (GraphDefini
 });
 
 type ResponseUpdates<Output> = {
-  [Field in keyof Output]?: MutationUpdateTarget<Output[Field]> | readonly MutationUpdateTarget<Output[Field]>[];
+  [Field in keyof Output]?: EntityResponse<Output[Field]> |
+    MutationUpdateTarget<Output[Field]> | readonly MutationUpdateTarget<Output[Field]>[];
 };
 
-function responseUpdates<Output>(fields: ResponseUpdates<Output> | undefined): MutationUpdate<Output>[] {
+function responseUpdates<Output>(fields: ResponseUpdates<Output> | undefined) {
   type Target = MutationUpdateTarget<Output[keyof Output]>;
-  const entries = Object.entries(fields ?? {}) as [keyof Output, Target | readonly Target[] | undefined][];
+  type Selection = EntityResponse<Output[keyof Output]> | Target | readonly Target[];
+  const entries = Object.entries(fields ?? {}) as [keyof Output, Selection | undefined][];
   return entries.flatMap(([field, targets]) => {
     if (targets === undefined) return [];
-    const list = Array.isArray(targets) ? targets : [targets as Target];
-    return list.map((target) => {
-      const update = "capture" in target ? target : target.replace();
-      return {
-        target: update.target,
-        capture() {
-          const apply = update.capture();
-          return (output: Output, trace: TraceToken) => {
-            if (Object.hasOwn(output as object, field)) apply(output[field], trace);
-          };
-        },
-      };
-    });
+    const selection = !Array.isArray(targets) && entityResponse in targets
+      ? targets as EntityResponse<Output[keyof Output]> : undefined;
+    const list = selection?.updates ?? (Array.isArray(targets) ? targets : [targets as Target]);
+    return [{
+      field,
+      entity: selection?.[entityResponse],
+      updates: list.map((target) => "capture" in target ? target : target.replace()),
+    }];
   });
 }
 

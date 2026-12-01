@@ -1,7 +1,10 @@
 import type { RouteParamNames } from "@arc/framework/core";
 import { render, type PageContext } from "@arc/framework/web";
-import { CancelOrder, GetOrder, UpdateOrder, canChangeOrder, type Order } from "../../orders/contracts.ts";
-import { orderClient } from "../../orders/client.ts";
+import { CancelOrder, GetOrder, UpdateOrder, canChangeOrder, isOrderActive, type Order } from "../../orders/contracts.ts";
+import { cancelCheckoutUpdates } from "../../cart/client.ts";
+import { CancelCheckoutOrder } from "../../cart/contracts.ts";
+import { StockAvailability } from "../../cart/stock-availability.tsx";
+import { order as orderEntity, orderClient, reconcileOrder } from "../../orders/client.ts";
 import { OrderFields } from "../../orders/fields.tsx";
 import { orderStatusLabel, orderWriteMessage } from "../../orders/messages.ts";
 import { orderDetailPattern, ordersPath } from "../../orders/paths.ts";
@@ -14,8 +17,17 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
   const { query: order, mutation } = bind(orderClient).entity(GetOrder);
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
+  const cancelCheckoutOrder = bind(orderClient).mutation(CancelCheckoutOrder, {
+    updateFrom: {
+      ...cancelCheckoutUpdates,
+      order: orderEntity.fromResponse(reconcileOrder, order.merge((current, confirmed) =>
+        current.id === confirmed.id && current.userId === confirmed.userId && current.revision < confirmed.revision
+          ? confirmed : current)),
+    },
+  });
 
   function renderSummary(saved: Order) {
+    const cancel = saved.items ? cancelCheckoutOrder : cancelOrder;
     return (
       <div data-order-detail>
         <h2>{saved.product}</h2>
@@ -23,10 +35,10 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
         <p>Сума {money(saved.total)}</p>
         <p>{orderStatusLabel(saved)}</p>
         {saved.items && <ul>{saved.items.map((item) => <li>{item.product} · {item.quantity}</li>)}</ul>}
-        {canChangeOrder(saved) && (
-          <form onSubmit={cancelOrder}>
+        {isOrderActive(saved) && (
+          <form onSubmit={cancel}>
             <button class="button secondary" type="submit">
-              {render.when(cancelOrder.running, "Скасовуємо…", "Скасувати замовлення")}
+              {render.when(cancel.running, "Скасовуємо…", "Скасувати замовлення")}
             </button>
           </form>
         )}
@@ -47,7 +59,7 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
           )}
           {render.present(order.data, renderSummary)}
           <p class="error" role="alert">
-            {orderWriteMessage(cancelOrder(), "cancel")}
+            {orderWriteMessage(cancelOrder(), "cancel") || orderWriteMessage(cancelCheckoutOrder(), "cancel")}
           </p>
           {canChangeOrder(order.data()) && (
             <form data-edit-order novalidate onSubmit={updateOrder}>
@@ -63,6 +75,7 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
           </p>
         </section>
       </div>
+      <StockAvailability />
     </section>
   );
 }

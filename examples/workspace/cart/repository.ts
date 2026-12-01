@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { Infer } from "@arc/framework/core";
 import { orderTotal, type Order } from "../orders/contracts.ts";
-import type { Checkout, GetCart, ListStock } from "./contracts.ts";
+import type { CancelCheckoutOrder, Checkout, GetCart, ListStock } from "./contracts.ts";
 
 type Cart = Infer<typeof GetCart.output>;
 type StockItem = Infer<typeof ListStock.output>[number];
 type CheckoutInput = Infer<typeof Checkout.input>;
 type CheckoutResult = Infer<typeof Checkout.output>;
 
-export function openCartRepository(saveOrder: (order: Order) => Order) {
+export function openCartRepository(
+  saveOrder: (order: Order) => Order,
+  findOrder: (id: string, owner: string) => Order | undefined,
+) {
   const carts = new Map<string, Cart>();
   const receipts = new Map<string, { revision: number; result: CheckoutResult }>();
+  const cancellations = new Map<string, Infer<typeof CancelCheckoutOrder.output>>();
   const stock = new Map<string, StockItem>([
     ["notebook", { sku: "notebook", product: "Блокнот А5", available: 8, revision: 1 }],
     ["paper", { sku: "paper", product: "Папір А4", available: 12, revision: 1 }],
@@ -36,9 +40,9 @@ export function openCartRepository(saveOrder: (order: Order) => Order) {
     const key = `${owner}/${input.requestId}`;
     const receipt = receipts.get(key);
     if (receipt) {
-      return receipt.revision === input.revision
-        ? { result: receipt.result }
-        : { error: "CHECKOUT_KEY_REUSED" } as const;
+      if (receipt.revision !== input.revision) return { error: "CHECKOUT_KEY_REUSED" } as const;
+      const cancellation = cancellations.get(receipt.result.order.id);
+      return { result: cancellation ? { ...receipt.result, ...cancellation } : receipt.result };
     }
     const cart = getCart(owner);
     if (cart.revision !== input.revision) return { error: "CART_CHANGED" } as const;
@@ -76,10 +80,29 @@ export function openCartRepository(saveOrder: (order: Order) => Order) {
     return { result };
   }
 
+  function cancelCheckoutOrder(id: string, owner: string) {
+    const current = findOrder(id, owner);
+    if (!current) return { error: "ORDER_NOT_FOUND" } as const;
+    if (!current.items) return { error: "NOT_CHECKOUT_ORDER" } as const;
+    const receipt = cancellations.get(id);
+    if (receipt) return { result: receipt };
+
+    const changedStock = current.items.map(({ sku, quantity }) => {
+      const item = stock.get(sku)!;
+      return { ...item, available: item.available + quantity, revision: item.revision + 1 };
+    });
+    const order = saveOrder({ ...current, cancelled: true, revision: current.revision + 1 });
+    for (const item of changedStock) stock.set(item.sku, item);
+    const result = { order, stock: changedStock };
+    cancellations.set(id, result);
+    return { result };
+  }
+
   return {
     getCart: async (owner: string) => getCart(owner),
     saveCart: async (owner: string, input: Cart) => saveCart(owner, input),
     checkout: async (owner: string, input: CheckoutInput) => checkout(owner, input),
+    cancelCheckoutOrder: async (id: string, owner: string) => cancelCheckoutOrder(id, owner),
     listStock: async () => Array.from(stock.values()),
   };
 }

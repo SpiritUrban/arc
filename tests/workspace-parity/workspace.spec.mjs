@@ -660,6 +660,18 @@ test("ARC applies confirmed checkout changes without rereading cart or stock", a
   await cart.getByRole("link", { name: "Відкрити оформлене замовлення" }).click();
   await expect(orderDetail(page)).toContainText("Блокнот А5 · 8");
   await expect(orderDetail(page)).toContainText("Папір А4 · 2");
+  const cancel = orderDetail(page).getByRole("button", { name: "Скасувати замовлення" });
+  await page.route((url) => url.pathname === transport(info, "cart.cancelOrder"), async (route) => {
+    expect((await route.fetch()).ok()).toBeTruthy();
+    await route.abort();
+  }, { times: 1 });
+  await cancel.click();
+  await expect(orderDetail(page).getByRole("alert").filter({ hasText: "Не вдалося скасувати замовлення." }))
+    .toBeVisible();
+  await cancel.click();
+  await expect(orderDetail(page)).toContainText("Скасовано");
+  await expect(page.getByRole("region", { name: "Залишки товарів" }))
+    .toContainText("Блокнот А5 · Доступно 8");
 });
 
 test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({
@@ -746,6 +758,23 @@ test("ARC shows the confirmed stock on the order screen from the shared query", 
     expect(stockRead.count).toBe(0);
   } finally {
     await stockRead.release();
+  }
+  const row = orderRow(page, paper.product);
+  await expect(row).toContainText("Створено");
+  const held = await hold(page, transport(info, "cart.cancelOrder"), () => true, { delayResponse: true });
+  try {
+    await row.getByRole("button", { name: "Скасувати" }).click();
+    await held.request;
+    await userRow(page, "Demo User").click();
+    await expect(row).toHaveCount(0);
+    await held.release();
+    await expect(page.getByRole("region", { name: "Залишки товарів" }))
+      .toContainText(`${paper.product} · Доступно ${paper.available}`);
+    await expect(row).toHaveCount(0);
+    await userRow(page, user.name).click();
+    await expect(row).toContainText("Скасовано");
+  } finally {
+    await held.release();
   }
 });
 

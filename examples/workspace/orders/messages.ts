@@ -1,4 +1,5 @@
 import type { RemoteResult } from "@arc/framework/fullstack";
+import type { CancelCheckoutOrder } from "../cart/contracts.ts";
 import { failureMessage } from "../ui.ts";
 import { isOrderActive, type CancelOrder, type Order, type UpdateOrder } from "./contracts.ts";
 
@@ -18,7 +19,8 @@ export function orderStatusLabel(order: OrderStatusSource): string {
 }
 
 type WriteOutcome = {
-  readonly result: RemoteResult<typeof CancelOrder> | RemoteResult<typeof UpdateOrder> | undefined;
+  readonly result: RemoteResult<typeof CancelOrder> | RemoteResult<typeof UpdateOrder> |
+    RemoteResult<typeof CancelCheckoutOrder> | undefined;
   readonly error: unknown;
 };
 

@@ -121,9 +121,30 @@ test("Workspace checkout commits stock, cart and order together and replays a su
     assert.deepEqual(stock.map(({ available, revision }: { available: number; revision: number }) => [available, revision]),
       [[2, 2], [10, 2]]);
 
+    const cancel = (owner: string) => call("/cart/orders/cancel", owner, "POST", { id: order.id });
+    assert.equal((await cancel(loser)).status, 404);
+    const cancellations = await Promise.all([cancel(winner), cancel(winner)]);
+    assert.deepEqual(cancellations.map((response) => response.status), [200, 200]);
+    const [cancelled, repeated] = await Promise.all(cancellations.map((response) => response.json()));
+    assert.deepEqual(repeated, cancelled);
+    assert.deepEqual(cancelled.order, { ...order, cancelled: true, revision: 2 });
+    assert.deepEqual(cancelled.stock.map(({ available, revision }: { available: number; revision: number }) =>
+      [available, revision]), [[8, 3], [12, 3]]);
+    assert.deepEqual(await (await call("/catalog/stock", winner)).json(), cancelled.stock);
+    assert.deepEqual(await (await call("/orders", winner)).json(), [cancelled.order]);
+    assert.deepEqual(await (await call("/cart", winner)).json(), { revision: 3, lines: newLines });
+
+    const replayAfterCancellation = await call("/cart/checkout", winner, "POST", request);
+    assert.equal(replayAfterCancellation.status, 201);
+    assert.deepEqual(await replayAfterCancellation.json(), { ...receipt, ...cancelled });
+
     const live = await (await stand(app)(new Request("http://localhost/api/live"))).json();
+    const cancelTraces = (live.traces as Trace[]).filter((trace) => trace.operation === "cart.cancelOrder");
+    assert.deepEqual(cancelTraces.map((trace) => trace.status).sort(), ["ORDER_NOT_FOUND", "ok", "ok"]);
+    assert.ok(cancelTraces.every((trace) =>
+      trace.spans.some((span) => span.node === "orders.repository.cancelCheckoutOrder")));
     const checkouts = (live.traces as Trace[]).filter((trace) => trace.operation === "cart.checkout");
-    assert.deepEqual(checkouts.map((trace) => trace.status).sort(), ["INSUFFICIENT_STOCK", "ok", "ok"]);
+    assert.deepEqual(checkouts.map((trace) => trace.status).sort(), ["INSUFFICIENT_STOCK", "ok", "ok", "ok"]);
     for (const trace of checkouts) {
       const commit = trace.spans.find((span) => span.node === "orders.repository.checkout");
       assert.ok(commit, trace.status);

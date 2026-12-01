@@ -1,7 +1,8 @@
 // Браузерна частина замовлень. Зміна користувача оновлює список,
 // а надсилання форми викликає серверну операцію створення.
 import { each, render, view } from "@arc/framework/web";
-import { canChangeOrder, orderTotal, orderUnitPrice, quantityLimits, type Order } from "./contracts.ts";
+import { isOrderActive, orderTotal, orderUnitPrice, quantityLimits, type Order } from "./contracts.ts";
+import { cancelListedCheckoutOrder } from "../cart/client.ts";
 import { activeUser } from "../user-selection.ts";
 import {
   allStatuses, cancelListedOrder, createOrder, moveOrderPage, orderPageIndex, orderPageSize,
@@ -13,10 +14,10 @@ import { orderDetailPath } from "./paths.ts";
 import { money, failureMessage } from "../ui.ts";
 
 function CancelOrderControl({ order }: { order: Order }) {
-  const cancel = cancelListedOrder.for(order.id);
+  const cancel = order.items ? cancelListedCheckoutOrder.for(order.id) : cancelListedOrder.for(order.id);
   return (
     <>
-      {canChangeOrder(order) && (
+      {isOrderActive(order) && (
         <button
           class="button secondary"
           type="button"
@@ -172,7 +173,7 @@ export const OrdersPage = view({
               </thead>
               <tbody data-rows aria-busy={loading}>
                 {each(history, {
-                  needs: cancelListedOrder,
+                  needs: [cancelListedOrder, cancelListedCheckoutOrder],
                   render: (order) => (
                     <tr data-order={order.id}>
                       <td>

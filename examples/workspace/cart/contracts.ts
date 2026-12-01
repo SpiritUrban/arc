@@ -32,6 +32,14 @@ export const ListStock = operationContract({
   expose: { web: true },
 });
 
+export const CancelCheckoutOrder = operationContract({
+  id: "cart.cancelOrder",
+  input: Order.pick("id"),
+  output: s.object({ order: Order, stock: ListStock.output }),
+  errors: { ORDER_NOT_FOUND: 404, NOT_CHECKOUT_ORDER: 409 },
+  expose: { web: true },
+});
+
 export const Checkout = operationContract({
   id: "cart.checkout",
   input: s.object({ requestId: s.uuid(), revision: s.int({ min: 0 }) }),

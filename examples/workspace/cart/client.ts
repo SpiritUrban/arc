@@ -1,5 +1,5 @@
-import { checkoutOrderUpdates, orderClient } from "../orders/client.ts";
-import { Checkout, GetCart, ListStock, SaveCart } from "./contracts.ts";
+import { order, orderClient, reconcileOrder } from "../orders/client.ts";
+import { CancelCheckoutOrder, Checkout, GetCart, ListStock, SaveCart } from "./contracts.ts";
 
 export const cart = orderClient.query(GetCart, { cache: true });
 export const stock = orderClient.query(ListStock, { cache: true, key: () => "catalog" });
@@ -16,6 +16,12 @@ const updateStock = stock.merge((current, confirmed) => {
 });
 
 export const save = orderClient.mutation(SaveCart, { update: updateCart });
+const updateOrder = order.fromResponse(reconcileOrder);
 export const checkout = orderClient.mutation(Checkout, {
-  updateFrom: { order: checkoutOrderUpdates, cart: updateCart, stock: updateStock },
+  updateFrom: { order: updateOrder, cart: updateCart, stock: updateStock },
+});
+export const cancelCheckoutUpdates = { order: updateOrder, stock: updateStock };
+export const cancelListedCheckoutOrder = orderClient.mutation(CancelCheckoutOrder, {
+  key: "id",
+  updateFrom: cancelCheckoutUpdates,
 });
