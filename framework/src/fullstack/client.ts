@@ -1384,6 +1384,7 @@ type RowKeyArgument<Row> = [field: RowKey<Row>] | DefaultRowKeyArgument<Row>;
 type ReconcileOptions<C extends OperationContract> = {
   includes?: (row: QueryItem<C>, input: Infer<C["input"]>) => boolean;
   compare?: (left: QueryItem<C>, right: QueryItem<C>) => number;
+  revision?: (row: QueryItem<C>) => number;
 };
 
 type MutationUpdate<Row> = {
@@ -1719,7 +1720,7 @@ function createRemoteResource<C extends OperationContract>(
     },
     reconcileBy<Field extends RowKey<QueryItem<C>>>(
       field: Field,
-      { includes, compare }: ReconcileOptions<C> = {},
+      { includes, compare, revision }: ReconcileOptions<C> = {},
     ): MutationUpdate<QueryItem<C>> {
       if (!options.cache || !options.partition)
         throw new TypeError("reconcileBy requires a cached query with a partition");
@@ -1730,6 +1731,7 @@ function createRemoteResource<C extends OperationContract>(
           return (row, trace) => apply?.((data, input) => {
             if (!Array.isArray(data)) return data;
             const index = data.findIndex((item: QueryItem<C>) => Object.is(item[field], row[field]));
+            if (index >= 0 && revision && revision(data[index]) > revision(row)) return data;
             if (includes && !includes(row, input)) {
               if (index < 0) return data;
               const next = data.slice();

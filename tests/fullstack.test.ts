@@ -481,6 +481,37 @@ test("entity response fields share revisions across mutations without blocking o
   }
 });
 
+test("list reconciliation preserves a newer row before evaluating membership", async () => {
+  const input = s.object({});
+  const row = s.object({ id: s.string(), revision: s.int(), active: s.boolean() });
+  const read = operationContract({ id: "revision-list.read", input, output: row.array() });
+  const write = operationContract({ id: "revision-list.write", input: row, output: row });
+  const current = { id: "first", revision: 2, active: true };
+  const client = remoteApi({
+    fetch: async (url, init) => Response.json({
+      ok: true,
+      value: String(url).endsWith(read.id) ? [current] : JSON.parse(String(init?.body)),
+    }),
+  });
+  const rows = client.query(read, { cache: true, partition: () => "owner" });
+  const save = client.mutation(write, {
+    update: rows.reconcileBy("id", {
+      includes: ({ active }) => active,
+      revision: ({ revision }) => revision,
+    }),
+  });
+  try {
+    await rows.refresh();
+    assert.equal((await save.run({ ...current, revision: 1, active: false })).ok, true);
+    assert.deepEqual(rows.data(), [current]);
+    assert.equal((await save.run({ ...current, revision: 3, active: false })).ok, true);
+    assert.deepEqual(rows.data(), []);
+  } finally {
+    save.dispose();
+    rows.dispose();
+  }
+});
+
 test("standalone queries accept fixed contract params", async () => {
   const read = operationContract({
     id: "fixed.read",

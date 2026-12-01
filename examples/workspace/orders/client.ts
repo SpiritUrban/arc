@@ -1,7 +1,7 @@
 import { entityUpdates, remoteApi } from "@arc/framework/fullstack";
 import { derive, state } from "@arc/framework/web";
 import { selectedUser } from "../user-selection.ts";
-import { CancelOrder, CreateOrder, GetOrder, ListOrderPage, ListOrders, UpdateOrder, compareOrderIds, matchesOrderStatus } from "./contracts.ts";
+import { CancelOrder, CreateOrder, GetOrder, ListOrderPage, ListOrders, UpdateOrder, compareOrderIds, matchesOrderStatus, type Order } from "./contracts.ts";
 import type { orderStatuses } from "./messages.ts";
 
 export const allStatuses = "all";
@@ -69,26 +69,29 @@ export const ordersPageData = remoteApi({
   partition: ({ owner }) => owner,
   input: ({ input }) => input,
 });
+const orderRevision = ({ revision }: Order) => revision;
 const updateOrderHistory = [
-  ordersHistory.reconcileBy("id", { includes: matchesOrderStatus, compare: compareOrderIds }),
+  ordersHistory.reconcileBy("id", {
+    includes: matchesOrderStatus,
+    compare: compareOrderIds,
+    revision: orderRevision,
+  }),
   ordersPageData.revalidatePartition(),
 ];
-const insertOrder = ordersData.insertBy();
-const replaceOrder = ordersData.replaceBy();
 
 export const order = entityUpdates({
   read: GetOrder,
   key: ({ userId, id }) => [userId, id],
-  revision: ({ revision }) => revision,
+  revision: orderRevision,
   update: updateOrderHistory,
 });
-export const reconcileOrder = ordersData.reconcileBy("id");
+export const reconcileOrder = ordersData.reconcileBy("id", { revision: orderRevision });
 export const orderClient = remoteApi({
   bearer: selectedUser,
   key: true,
   writes: [
-    order.writes([CreateOrder], [insertOrder]),
-    order.writes([UpdateOrder, CancelOrder], [replaceOrder]),
+    order.writes([CreateOrder], [ordersData.insertBy()]),
+    order.writes([UpdateOrder, CancelOrder], [reconcileOrder]),
   ],
 });
 
