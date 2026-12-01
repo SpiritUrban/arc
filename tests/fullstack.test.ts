@@ -249,6 +249,7 @@ test("page entity bindings update only the captured record and owner", async () 
   const output = s.object({ id: s.string(), owner: s.string(), revision: s.int() });
   const read = operationContract({ id: "entity.read", input, output });
   const write = operationContract({ id: "entity.write", input, output });
+  const wrapped = operationContract({ id: "entity.wrapped", input, output: s.object({ record: output }) });
   const otherRead = operationContract({ id: "other-entity.read", input, output });
   const otherWrite = operationContract({ id: "other-entity.write", input, output });
   const unregisteredRead = operationContract({ id: "unregistered-entity.read", input, output });
@@ -266,6 +267,7 @@ test("page entity bindings update only the captured record and owner", async () 
   let release: (() => void) | undefined;
   let releaseRead: (() => void) | undefined;
   let delay = false;
+  let wrappedRevision = 1;
   const client = remoteApi({
     bearer: owner,
     key: true,
@@ -277,6 +279,8 @@ test("page entity bindings update only the captured record and owner", async () 
       if (reading && owner === "alice")
         await new Promise<void>((resolve) => { releaseRead = resolve; });
       if (!reading && delay) await new Promise<void>((resolve) => { release = resolve; });
+      if (String(url).endsWith(wrapped.id))
+        return Response.json({ ok: true, value: { record: { id, owner, revision: wrappedRevision } } });
       return Response.json({ ok: true, value: { id, owner, revision: reading ? 1 : 2 } });
     },
   });
@@ -297,10 +301,13 @@ test("page entity bindings update only the captured record and owner", async () 
     }
     queries.push(binding.query);
     writes.push(binding.mutation(write));
+    writes.push(scoped.mutation(wrapped, {
+      updateFrom: { record: entity.fromResponse(entity.record(binding.query)) },
+    }));
     return jsx("div", {});
   }, { id: "first" });
   const [detail] = queries;
-  const [save] = writes;
+  const [save, saveWrapped] = writes;
   try {
     const firstRead = detail.refresh();
     await save.run({ id: "first" });
@@ -310,6 +317,13 @@ test("page entity bindings update only the captured record and owner", async () 
     assert.deepEqual(detail.data(), { id: "first", owner: "alice", revision: 2 });
     await save.run({ id: "other" });
     assert.deepEqual(detail.data(), { id: "first", owner: "alice", revision: 2 });
+    await saveWrapped.run({ id: "first" });
+    assert.deepEqual(detail.data(), { id: "first", owner: "alice", revision: 2 });
+    wrappedRevision = 3;
+    await saveWrapped.run({ id: "other" });
+    assert.deepEqual(detail.data(), { id: "first", owner: "alice", revision: 2 });
+    await saveWrapped.run({ id: "first" });
+    assert.deepEqual(detail.data(), { id: "first", owner: "alice", revision: 3 });
 
     delay = true;
     const originalOwnerWrite = save.run({ id: "first" });

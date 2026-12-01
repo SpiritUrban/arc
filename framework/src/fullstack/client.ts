@@ -1074,7 +1074,6 @@ function querySourceKey(values: readonly unknown[]) {
 
 const beginEntityUpdate = Symbol("ARC entity update");
 const entityWrite = Symbol("ARC entity write");
-const entityKey = Symbol("ARC entity key");
 const entityResponse = Symbol("ARC entity response");
 export type EntityResponse<Row> = {
   [entityResponse]: EntityUpdates<Row>;
@@ -1093,7 +1092,8 @@ export type EntityWrite<
 
 export type EntityUpdates<Row, Read extends OperationContract<unknown, Row> | undefined =
   OperationContract<unknown, Row> | undefined> = {
-  [entityKey](row: Row): string;
+  /** Target a loaded record with the same identity and no newer revision. */
+  record(query: Pick<RemoteQuery<OperationContract<unknown, Row>>, "merge">): MutationUpdate<Row>;
   /** Apply a response field using the entity revision and shared update targets. */
   fromResponse(...update: MutationUpdateTarget<Row>[]): EntityResponse<Row>;
   /** Declare the shared update targets for operations that return this entity. */
@@ -1134,8 +1134,12 @@ export function entityUpdates<Row>({
 }: EntityOptions<Row> & { read?: OperationContract<unknown, Row> }): EntityUpdates<Row> {
   let pending = 0;
   const confirmed = new Map<string, number>();
+  const identity = (row: Row) => querySourceKey(key(row));
   const entity: EntityUpdates<Row> = {
-    [entityKey]: (row) => querySourceKey(key(row)),
+    record(query) {
+      return query.merge((current, value) =>
+        identity(current) === identity(value) && revision(current) <= revision(value) ? value : current);
+    },
     fromResponse(...update) {
       return { [entityResponse]: entity, updates: [...sharedUpdates, ...update] };
     },
@@ -1146,7 +1150,7 @@ export function entityUpdates<Row>({
       pending++;
       return {
         confirm(row) {
-          const id = entity[entityKey](row);
+          const id = identity(row);
           const next = revision(row);
           const latest = confirmed.get(id);
           if (latest !== undefined && next < latest)
@@ -1348,17 +1352,7 @@ function buildRemoteApi<const Sources extends RemoteSources, const Writes extend
       const registration = writes.get(write);
       if (!registration || registration.read !== read)
         throw new TypeError(`Entity read ${read.id} is not configured for write ${write.id}`);
-      const { entity } = registration;
-      return {
-        target: query,
-        capture() {
-          const apply = query[captureResourceUpdate]?.();
-          return (value, trace) => {
-            const confirmed = entity[entityKey](value);
-            apply?.((current) => entity[entityKey](current) === confirmed ? value : current, trace);
-          };
-        },
-      };
+      return registration.entity.record(query);
     },
   };
 }

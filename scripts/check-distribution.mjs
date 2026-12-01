@@ -106,10 +106,11 @@ export async function verifyEffects() {
     },
   });
   const order = client.query(readOrder, { cache: true, partition: () => 'owner' });
+  const detail = client.query(readOrder, { id: 'consumer.detail', cache: true });
   const stock = client.query(readStock, { cache: true, partition: () => 'catalog' });
   const orderUpdate = entityUpdates({ read: readOrder, key: () => ['order'], revision: () => 1, update: [order] });
   const place = client.mutation(checkout, {
-    updateFrom: { order: orderUpdate.fromResponse(), stock: stock.merge((_, confirmed) => confirmed) },
+    updateFrom: { order: orderUpdate.fromResponse(orderUpdate.record(detail)), stock: stock.merge((_, confirmed) => confirmed) },
   });
   const refresh = client.mutation(restock, { affects: [stock] });
   if (false) {
@@ -123,14 +124,16 @@ export async function verifyEffects() {
 
   try {
     order.activate();
+    detail.activate();
     stock.activate();
-    await Promise.all([order.refresh(), stock.refresh()]);
+    await Promise.all([order.refresh(), detail.refresh(), stock.refresh()]);
     assert.equal(order.data(), 'draft');
     assert.equal(stock.data(), 8);
     reads.length = 0;
 
     assert.equal((await place.run({})).ok, true);
     assert.equal(order.data(), 'created');
+    assert.equal(detail.data(), 'created');
     assert.equal(stock.data(), 7);
     assert.deepEqual(reads, []);
 
@@ -140,6 +143,7 @@ export async function verifyEffects() {
     refresh.dispose();
     place.dispose();
     stock.dispose();
+    detail.dispose();
     order.dispose();
   }
 }

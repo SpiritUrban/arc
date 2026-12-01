@@ -14,15 +14,14 @@ import { editFormOptions, money } from "../../ui.ts";
 export const title = "Деталі замовлення — ARC Workspace";
 
 export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
-  const { query: order, mutation } = bind(orderClient).entity(GetOrder);
+  const scoped = bind(orderClient);
+  const { query: order, mutation } = scoped.entity(GetOrder);
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
-  const cancelCheckoutOrder = bind(orderClient).mutation(CancelCheckoutOrder, {
+  const cancelCheckoutOrder = scoped.mutation(CancelCheckoutOrder, {
     updateFrom: {
       ...cancelCheckoutUpdates,
-      order: orderEntity.fromResponse(reconcileOrder, order.merge((current, confirmed) =>
-        current.id === confirmed.id && current.userId === confirmed.userId && current.revision < confirmed.revision
-          ? confirmed : current)),
+      order: orderEntity.fromResponse(reconcileOrder, orderEntity.record(order)),
     },
   });
 
