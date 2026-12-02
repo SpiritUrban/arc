@@ -14,12 +14,15 @@ import { editFormOptions, money } from "../../ui.ts";
 
 export const title = "Деталі замовлення — ARC Workspace";
 
-export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
+export default function OrderDetail({ bind, derive }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
   const scoped = bind(orderClient);
   const { query: order, mutation } = scoped.entity(GetOrder, {
     refreshOnVisible: true,
     refreshOn: ordersChanged,
   });
+  const unavailable = derive(order.result,
+    (result) => result?.kind === "business_error" && result.error === "ORDER_NOT_FOUND");
+  const visibleOrder = derive([order.data, unavailable], (saved, missing) => missing ? undefined : saved);
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
   const cancelCheckoutOrder = scoped.mutation(CancelCheckoutOrder, {
@@ -57,11 +60,12 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
         <UsersPage />
         <section class="panel" aria-label="Замовлення">
           {render.when(order.loading, <p role="status">Завантажуємо замовлення…</p>)}
+          {render.when(unavailable,
+            <p class="error" role="alert">Замовлення не знайдено або недоступне.</p>,
+          )}
           {render.present(order.result, (result) => {
-            if (result.ok) return null;
-            return result.kind === "business_error" && result.error === "ORDER_NOT_FOUND" ? (
-              <p class="error" role="alert">Замовлення не знайдено або недоступне.</p>
-            ) : (
+            if (result.ok || unavailable()) return null;
+            return (
               <div>
                 <p class="error" role="alert">Не вдалося завантажити замовлення.</p>
                 <button type="button" class="button secondary" onClick={order.refresh}>
@@ -70,21 +74,21 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
               </div>
             );
           })}
-          {render.present(order.data, renderSummary)}
+          {render.present(visibleOrder, renderSummary)}
           <p class="error" role="alert">
             {orderWriteMessage(cancelOrder(), "cancel") || orderWriteMessage(cancelCheckoutOrder(), "cancel")}
           </p>
-          {canChangeOrder(order.data()) && (
+          {canChangeOrder(visibleOrder()) && (
             <form data-edit-order novalidate onSubmit={updateOrder}>
               <h2>Редагувати замовлення</h2>
-              <OrderFields mutation={updateOrder} savedValues={order.data} />
+              <OrderFields mutation={updateOrder} savedValues={visibleOrder} />
               <button class="button primary" type="submit">
                 {render.when(updateOrder.running, "Зберігаємо…", "Зберегти зміни")}
               </button>
             </form>
           )}
           <p class="error" role="alert" data-edit-order-error>
-            {order.data() && !updateOrder.invalid() ? orderWriteMessage(updateOrder(), "update") : ""}
+            {visibleOrder() && !updateOrder.invalid() ? orderWriteMessage(updateOrder(), "update") : ""}
           </p>
         </section>
       </div>
