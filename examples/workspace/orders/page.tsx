@@ -1,6 +1,6 @@
 // Браузерна частина замовлень. Зміна користувача оновлює список,
 // а надсилання форми викликає серверну операцію створення.
-import { each, render, view } from "@arc/framework/web";
+import { derive, each, render, view } from "@arc/framework/web";
 import { isOrderActive, orderTotal, orderUnitPrice, quantityLimits, type Order } from "./contracts.ts";
 import { cancelListedCheckoutOrder } from "../cart/client.ts";
 import { activeUser } from "../user-selection.ts";
@@ -36,6 +36,9 @@ function CancelOrderControl({ order }: { order: Order }) {
 
 const visibleOrders = ordersData.dataOr([], "visible");
 const filteredOrders = ordersHistory.dataOr([], "visible");
+const historyMode = derive("orders.history.mode", [paginatedOrders, orderStatusFilter],
+  (paginated, status) => paginated ? "page" : status === allStatuses ? "all" : "filtered");
+const historyQueries = { all: ordersData, filtered: ordersHistory, page: ordersPageData };
 const listSummary = ordersData.select("summary", (orders) => ({
   count: orders?.length ?? 0,
   total: orders?.reduce((sum, order) => sum + order.total, 0) ?? 0,
@@ -48,20 +51,22 @@ export const OrdersPage = view({
     const orderSummary = derive([listSummary, ordersPageData.data, paginatedOrders],
       (list, page, paginated) => paginated ? page?.summary : list);
     const history = derive(
-      [visibleOrders, filteredOrders, ordersPageData.data, orderSearchTerm, orderStatusFilter, paginatedOrders],
-      (all, filtered, page, term, status, paginated) => paginated
+      [visibleOrders, filteredOrders, ordersPageData.data, orderSearchTerm, historyMode],
+      (all, filtered, page, term, mode) => mode === "page"
         ? page?.rows ?? []
-        : (status === allStatuses ? all : filtered).filter((order) =>
+        : (mode === "all" ? all : filtered).filter((order) =>
           order.product.toLowerCase().includes(term)),
     );
-    const loading = derive(
-      [ordersData.loading, ordersHistory.loading, ordersPageData.loading, orderStatusFilter, paginatedOrders],
-      (all, filtered, page, status, paginated) => paginated ? page : status === allStatuses ? all : filtered,
+    const historyRead = derive(
+      [historyMode, ordersData, ordersHistory, ordersPageData],
+      (mode, all, filtered, page) => ({ all, filtered, page })[mode],
     );
+    const loading = derive(historyRead, (read) => read.loading);
+    const historyError = derive(historyRead, (read) => read.error);
     const emptyHistory = derive(
-      [history, loading, orderSearchTerm, orderStatusFilter, paginatedOrders, orderPageIndex],
-      (orders, loading, term, status, paginated, index) => {
-        if (loading || orders.length > 0) return undefined;
+      [history, historyRead, orderSearchTerm, orderStatusFilter, paginatedOrders, orderPageIndex],
+      (orders, read, term, status, paginated, index) => {
+        if (read.loading || read.error || orders.length > 0) return undefined;
         if (paginated && index > 0)
           return { title: "Сторінка порожня", description: "Поверніться на попередню сторінку." };
         return term !== "" || status !== allStatuses
@@ -119,7 +124,7 @@ export const OrdersPage = view({
           <p class="error" role="alert" data-error>
             {failureMessage(
               (createOrder.invalid() ? undefined : createOrder.error()) ??
-                ordersData.error() ?? (paginatedOrders() ? ordersPageData.error() : ordersHistory.error()),
+                (historyMode() === "filtered" ? ordersData.error() : undefined),
             )}
           </p>
         </div>
@@ -161,6 +166,14 @@ export const OrdersPage = view({
             <input type="checkbox" bind:checked={paginatedOrders} />
             Показувати по {orderPageSize} замовлень
           </label>
+          {render.present(historyError, (error) => (
+            <div>
+              <p class="error" role="alert">{failureMessage(error)}</p>
+              <button type="button" class="button secondary" onClick={() => historyQueries[historyMode()].refresh()}>
+                Повторити завантаження історії
+              </button>
+            </div>
+          ))}
           <div class="table-scroll">
             <table>
               <thead>

@@ -830,14 +830,22 @@ test("Workspace change cursors recover a missed update and reread only affected 
     new URL(response.url()).pathname === transport(info, "orders.listPage"));
   await page.getByRole("checkbox", { name: "Показувати по 5 замовлень" }).check();
   await pageRead;
+  const paginatedPath = transport(info, "orders.listPage");
+  await page.route((url) => url.pathname === paginatedPath, reject, { times: 2 });
   dataReads.length = 0;
   const created = await request.post("/orders", {
     headers: auth(observer.id),
     data: { product: "Order from another client", quantity: 1 },
   });
   expect(created.status()).toBe(201);
+  const retryHistory = page.getByRole("button", { name: "Повторити завантаження історії" });
+  await expect.poll(() => dataReads.length).toBe(2);
+  await expect(retryHistory).toBeVisible();
+  await expect(orderRow(page, "Observer order")).toBeVisible();
+  await retryHistory.click();
   await expect(orderRow(page, "Order from another client")).toBeVisible();
-  expect(dataReads).toEqual([transport(info, "orders.listPage")]);
+  await expect(retryHistory).toHaveCount(0);
+  expect(dataReads).toEqual(Array(3).fill(paginatedPath));
 
   const { id } = await created.json();
   await orderRow(page, "Order from another client").getByRole("link").click();
