@@ -4,6 +4,7 @@ import { CancelOrder, GetOrder, UpdateOrder, canChangeOrder, isOrderActive, type
 import { cancelCheckoutUpdates } from "../../cart/client.ts";
 import { CancelCheckoutOrder } from "../../cart/contracts.ts";
 import { StockAvailability } from "../../cart/stock-availability.tsx";
+import { ordersChanged } from "../../change-signals.ts";
 import { order as orderEntity, orderClient, reconcileOrder } from "../../orders/client.ts";
 import { OrderFields } from "../../orders/fields.tsx";
 import { orderStatusLabel, orderWriteMessage } from "../../orders/messages.ts";
@@ -15,7 +16,10 @@ export const title = "Деталі замовлення — ARC Workspace";
 
 export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
   const scoped = bind(orderClient);
-  const { query: order, mutation } = scoped.entity(GetOrder, { refreshOnVisible: true });
+  const { query: order, mutation } = scoped.entity(GetOrder, {
+    refreshOnVisible: true,
+    refreshOn: ordersChanged,
+  });
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
   const cancelCheckoutOrder = scoped.mutation(CancelCheckoutOrder, {

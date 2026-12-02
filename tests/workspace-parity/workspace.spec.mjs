@@ -815,6 +815,23 @@ test("Workspace change cursors recover a missed update and reread only affected 
   expect(created.status()).toBe(201);
   await expect(orderRow(page, "Order from another client")).toBeVisible();
   expect(dataReads).toEqual([transport(info, "orders.listPage")]);
+
+  const { id } = await created.json();
+  await orderRow(page, "Order from another client").getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${id}$`));
+  await expect(orderDetail(page)).toContainText("Order from another client");
+  const detailReads = [];
+  page.on("request", (req) => {
+    if (new URL(req.url()).pathname === transport(info, "orders.get")) detailReads.push(req);
+  });
+  const updated = await request.put(`/orders/${id}`, {
+    headers: auth(observer.id),
+    data: { product: "Edited from another client", quantity: 2 },
+  });
+  expect(updated.status()).toBe(200);
+  await expect(orderDetail(page)).toContainText("Edited from another client");
+  expect(detailReads).toHaveLength(1);
+  expect(detailReads[0].headers().authorization).toBe(`Bearer ${observer.id}`);
 });
 
 test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({

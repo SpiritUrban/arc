@@ -4,7 +4,7 @@ import { ordersChanged, stockChanged } from "../change-signals.ts";
 import { selectedUser } from "../user-selection.ts";
 import { WorkspaceChanges } from "./contracts.ts";
 
-export function workspaceChanges() {
+function createWorkspaceChanges() {
   const client = remoteClient(WorkspaceChanges, {
     id: "workspace.changes.remote",
     fetch(url, init) {
@@ -54,7 +54,8 @@ export function workspaceChanges() {
       { to: stockChanged, kind: "UPDATES" as const },
     ],
     activate(telemetry: Parameters<typeof client.activate>[0]) {
-      if (typeof window === "undefined" || new URL(window.location.href).searchParams.get("updates") !== "server")
+      if (stop || typeof window === "undefined" ||
+          new URL(window.location.href).searchParams.get("updates") !== "server")
         return;
       client.activate(telemetry);
       stop = selectedUser.subscribe(() => {
@@ -66,7 +67,14 @@ export function workspaceChanges() {
     },
     dispose() {
       stop?.();
+      stop = undefined;
       cancelPoll();
+      knownOrders = undefined;
+      knownStock = undefined;
+      epoch = undefined;
     },
   };
 }
+
+// ARC's route graphs refer to the same watcher as the mounted orders layout.
+export const workspaceChanges = createWorkspaceChanges();
