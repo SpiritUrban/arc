@@ -57,9 +57,19 @@ export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof
         <UsersPage />
         <section class="panel" aria-label="Замовлення">
           {render.when(order.loading, <p role="status">Завантажуємо замовлення…</p>)}
-          {render.present(order.error,
-            <p class="error" role="alert">Замовлення не знайдено або недоступне.</p>,
-          )}
+          {render.present(order.result, (result) => {
+            if (result.ok) return null;
+            return result.kind === "business_error" && result.error === "ORDER_NOT_FOUND" ? (
+              <p class="error" role="alert">Замовлення не знайдено або недоступне.</p>
+            ) : (
+              <div>
+                <p class="error" role="alert">Не вдалося завантажити замовлення.</p>
+                <button type="button" class="button secondary" onClick={order.refresh}>
+                  Повторити завантаження замовлення
+                </button>
+              </div>
+            );
+          })}
           {render.present(order.data, renderSummary)}
           <p class="error" role="alert">
             {orderWriteMessage(cancelOrder(), "cancel") || orderWriteMessage(cancelCheckoutOrder(), "cancel")}

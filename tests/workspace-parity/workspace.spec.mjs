@@ -851,18 +851,26 @@ test("Workspace change cursors recover a missed update and reread only affected 
   await orderRow(page, "Order from another client").getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`/orders/${id}$`));
   await expect(orderDetail(page)).toContainText("Order from another client");
+  const detailPath = transport(info, "orders.get");
+  await page.route((url) => url.pathname === detailPath, reject, { times: 2 });
   const detailReads = [];
   page.on("request", (req) => {
-    if (new URL(req.url()).pathname === transport(info, "orders.get")) detailReads.push(req);
+    if (new URL(req.url()).pathname === detailPath) detailReads.push(req);
   });
   const updated = await request.put(`/orders/${id}`, {
     headers: auth(observer.id),
     data: { product: "Edited from another client", quantity: 2 },
   });
   expect(updated.status()).toBe(200);
+  const retryDetail = page.getByRole("button", { name: "Повторити завантаження замовлення" });
+  await expect(retryDetail).toBeVisible();
+  await expect(orderDetail(page)).toContainText("Order from another client");
+  expect(detailReads).toHaveLength(2);
+  await retryDetail.click();
   await expect(orderDetail(page)).toContainText("Edited from another client");
-  expect(detailReads).toHaveLength(1);
-  expect(detailReads[0].headers().authorization).toBe(`Bearer ${observer.id}`);
+  await expect(retryDetail).toHaveCount(0);
+  expect(detailReads.map((req) => req.headers().authorization))
+    .toEqual(Array(3).fill(`Bearer ${observer.id}`));
 });
 
 test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({
@@ -1185,6 +1193,7 @@ test("ORD-04–06 · ownership, detail update and independent cancellation", asy
       await switched.release();
     }
     await expect(orderDetail(page).getByRole("alert")).toContainText("недоступне");
+    await expect(page.getByRole("button", { name: "Повторити завантаження замовлення" })).toHaveCount(0);
     await userRow(page, user.name).click();
     await expect(orderDetail(page).getByRole("heading", { name: first.product })).toBeVisible();
   }
