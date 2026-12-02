@@ -18,6 +18,11 @@ export const StockAvailability = view({
           })}
         </ul>
         <p class="error" role="alert">{failureMessage(stock.error())}</p>
+        {render.present(stock.error,
+          <button type="button" class="button secondary" onClick={stock.refresh}>
+            Повторити завантаження залишків
+          </button>,
+        )}
       </section>
     );
   },

@@ -804,6 +804,28 @@ test("Workspace change cursors recover a missed update and reread only affected 
   await expect(orderRow(page, "Observer order")).toBeVisible();
   expect(dataReads).toEqual(Array(2).fill(transport(info, "stock.list")));
 
+  const nextCart = await request.put("/cart", {
+    headers: auth(user.id),
+    data: { revision: placed.cart.revision, lines: [{ sku: item.sku, quantity: 1 }] },
+  });
+  expect(nextCart.ok()).toBeTruthy();
+  const matchesStock = (url) => url.pathname === transport(info, "stock.list");
+  await page.route(matchesStock, reject, { times: 2 });
+  dataReads.length = 0;
+  const nextCheckout = await request.post("/cart/checkout", {
+    headers: auth(user.id),
+    data: { requestId: crypto.randomUUID(), revision: (await nextCart.json()).revision },
+  });
+  expect(nextCheckout.status()).toBe(201);
+  const retryStock = indicator.getByRole("button", { name: "Повторити завантаження залишків" });
+  await expect.poll(() => dataReads.length).toBe(2);
+  await expect(retryStock).toBeVisible();
+  await expect(indicator).toContainText(`${item.product} · Доступно ${item.available + 1}`);
+  await retryStock.click();
+  await expect(indicator).toContainText(`${item.product} · Доступно ${item.available}`);
+  await expect(retryStock).toHaveCount(0);
+  expect(dataReads).toEqual(Array(3).fill(transport(info, "stock.list")));
+
   const pageRead = page.waitForResponse((response) =>
     new URL(response.url()).pathname === transport(info, "orders.listPage"));
   await page.getByRole("checkbox", { name: "Показувати по 5 замовлень" }).check();
