@@ -92,6 +92,7 @@ const restock = operationContract({ id: 'consumer.restock', input, output: s.int
 
 export async function verifyEffects() {
   const reads: string[] = [];
+  let failStock = false;
   const client = remoteApi({
     async fetch(url) {
       const operation = String(url).split('/').at(-1);
@@ -101,6 +102,10 @@ export async function verifyEffects() {
         return Response.json({ ok: true, value: 8 });
       if (operation === readOrder.id || operation === readStock.id) {
         reads.push(operation);
+        if (operation === readStock.id && failStock) {
+          failStock = false;
+          return Response.json({ ok: false, fault: { code: 'UNAVAILABLE' } }, { status: 503 });
+        }
         return Response.json({ ok: true, value: operation === readOrder.id ? 'draft' : 8 });
       }
       throw new Error('Unexpected operation: ' + operation);
@@ -144,9 +149,11 @@ export async function verifyEffects() {
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     reads.length = 0;
+    failStock = true;
     changed.set(1);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.deepEqual(reads, [readStock.id]);
+    assert.deepEqual(reads, [readStock.id, readStock.id]);
+    assert.equal(stock.error(), undefined);
   } finally {
     refresh.dispose();
     place.dispose();

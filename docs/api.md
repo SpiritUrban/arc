@@ -202,6 +202,8 @@ Legacy `queue(app, op, options)` та `schedule(app, op, options)` лишают�
 
 [Наскрізний приклад оформлення кошика](fullstack/remote-operations.md#операція-з-кількома-результатами)
 
+Читання через `refreshOn` і `refreshOnVisible` повторюється один раз після збою транспорту, HTTP 408 або 5xx у поточному контексті. Для ручного повтору викликайте `query.refresh()`.
+
 ## Browser lifecycle і binding API
 
 | API                                                      | Поточна semantics                                                      |
