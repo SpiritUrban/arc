@@ -78,6 +78,7 @@ operation({id:'typed',input:s.object({n:s.int()}),output:s.int(),errors:{MISSING
     `import assert from 'node:assert/strict';
 import { operationContract, s } from '@arc/framework/core';
 import { entityUpdates, remoteApi } from '@arc/framework/fullstack';
+import { state } from '@arc/framework/web';
 
 const input = s.object({});
 const readOrder = operationContract({ id: 'consumer.order', input, output: s.string() });
@@ -107,7 +108,8 @@ export async function verifyEffects() {
   });
   const order = client.query(readOrder, { cache: true, partition: () => 'owner' });
   const detail = client.query(readOrder, { id: 'consumer.detail', cache: true });
-  const stock = client.query(readStock, { cache: true, partition: () => 'catalog' });
+  const changed = state({ id: 'consumer.stock-changed', initial: 0 });
+  const stock = client.query(readStock, { cache: true, partition: () => 'catalog', refreshOn: changed });
   const orderUpdate = entityUpdates({ read: readOrder, key: () => ['order'], revision: () => 1, update: [order] });
   const place = client.mutation(checkout, {
     updateFrom: { order: orderUpdate.fromResponse(orderUpdate.record(detail)), stock: stock.merge((_, confirmed) => confirmed) },
@@ -139,10 +141,17 @@ export async function verifyEffects() {
 
     assert.equal((await refresh.run({})).ok, true);
     assert.deepEqual(reads, [readStock.id]);
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    reads.length = 0;
+    changed.set(1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, [readStock.id]);
   } finally {
     refresh.dispose();
     place.dispose();
     stock.dispose();
+    changed.dispose();
     detail.dispose();
     order.dispose();
   }

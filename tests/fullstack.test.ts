@@ -395,6 +395,66 @@ test("affected queries reread only the active captured partition", async () => {
   }
 });
 
+test("refresh signals invalidate cached variants only in the current partition", async () => {
+  const list = operationContract({
+    id: "refresh-on.list",
+    input: s.object({ filter: s.string() }),
+    output: s.string(),
+  });
+  const selection = state({ id: "refresh-on.selection", initial: { owner: "first", filter: "open" } });
+  const changed = state({ id: "refresh-on.changed", initial: 0 });
+  let revision = 1;
+  const reads: string[] = [];
+  const client = remoteApi({
+    from: selection,
+    bearer: ({ owner }) => owner,
+    async fetch(_url, init) {
+      const actor = new Headers(init?.headers).get("authorization");
+      const { filter } = list.input.parse(JSON.parse(String(init?.body)));
+      reads.push(`${actor} ${filter}`);
+      return Response.json({ ok: true, value: `${actor} ${filter} v${revision}` });
+    },
+  });
+  const rows = client.query(list, {
+    cache: true,
+    partition: ({ owner }) => owner,
+    input: ({ filter }) => ({ filter }),
+    refreshOn: changed,
+  });
+  try {
+    rows.activate();
+    await rows.refresh();
+    selection.set({ owner: "first", filter: "closed" });
+    await rows.refresh();
+    selection.set({ owner: "second", filter: "open" });
+    await rows.refresh();
+    selection.set({ owner: "first", filter: "open" });
+    await rows.refresh();
+
+    reads.length = 0;
+    revision = 2;
+    changed.set(1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads, ["Bearer first open"]);
+    assert.equal(rows.data(), "Bearer first open v2");
+
+    selection.set({ owner: "first", filter: "closed" });
+    assert.equal(rows.data(), undefined);
+    selection.set({ owner: "second", filter: "open" });
+    assert.equal(rows.data(), "Bearer second open v1");
+
+    rows.dispose();
+    reads.length = 0;
+    changed.set(2);
+    await tick();
+    assert.deepEqual(reads, []);
+  } finally {
+    rows.dispose();
+    changed.dispose();
+    selection.dispose();
+  }
+});
+
 test("mutation updates can copy a response field into state", async () => {
   const write = operationContract({
     id: "selection.write",
