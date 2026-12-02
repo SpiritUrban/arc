@@ -1218,6 +1218,7 @@ type ClientQueryOptions<C extends OperationContract, Sources extends RemoteSourc
   /** Override the cache context. By default, cached queries use all `from` values. */
   key?: true | ((...values: SourceValues<Sources>) => string | number);
   cache?: boolean;
+  refreshOnVisible?: boolean;
 } & (DirectQueryInput<C, Sources> | ({} extends Infer<C["input"]>
   ? {
       input?: (...values: SourceValues<Sources>) => Infer<C["input"]>;
@@ -1338,6 +1339,7 @@ function buildRemoteApi<const Sources extends RemoteSources, const Writes extend
         enabled: bindQuerySource(query?.enabled, from),
         partition: bindQuerySource(query?.partition, from),
         cache: query?.cache,
+        refreshOnVisible: query?.refreshOnVisible,
         baseUrl,
         fetch: fetchWithHeaders,
       }, true);
@@ -1482,6 +1484,7 @@ type RemoteResourceOptions<C extends OperationContract> = {
   input?: (...values: any[]) => Infer<C["input"]>;
   key?: () => string | number;
   cache?: boolean;
+  refreshOnVisible?: boolean;
   enabled?: () => boolean;
   partition?: () => string | number;
   baseUrl?: string;

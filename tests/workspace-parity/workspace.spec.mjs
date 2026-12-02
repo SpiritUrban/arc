@@ -674,6 +674,149 @@ test("ARC applies confirmed checkout changes without rereading cart or stock", a
     .toContainText("Блокнот А5 · Доступно 8");
 });
 
+test("ARC refreshes stock and the selected owner's history when a tab becomes visible", async ({
+  page, context, request,
+}, info) => {
+  test.skip(isReact(info));
+  const { user } = await fixture(request, info, "VisibleTab", []);
+  const { user: other } = await fixture(request, info, "DifferentOwner", [["Other owner's order", 1]]);
+  const authHeaders = auth(user.id);
+  const place = async (revision) => {
+    const saved = await request.put("/cart", {
+      headers: authHeaders,
+      data: { revision, lines: [{ sku: "paper", quantity: 1 }] },
+    });
+    expect(saved.ok()).toBeTruthy();
+    const response = await request.post("/cart/checkout", {
+      headers: authHeaders,
+      data: { requestId: crypto.randomUUID(), revision: revision + 1 },
+    });
+    expect(response.status()).toBe(201);
+    return response.json();
+  };
+  const first = await place(0);
+  await page.goto("/orders");
+  await userRow(page, user.name).click();
+  const indicator = page.getByRole("region", { name: "Залишки товарів" });
+  const product = first.stock[0].product;
+  const available = first.stock[0].available;
+  await expect(orderRow(page, product)).toContainText("Створено");
+  await expect(indicator).toContainText(`${product} · Доступно ${available}`);
+
+  const writer = await context.newPage();
+  const setVisibility = (visibility) => page.evaluate((value) => {
+    // Headless pages can both stay visible. Drive the browser event deterministically.
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visibility);
+  try {
+    await setVisibility("hidden");
+    await writer.goto("/orders");
+    await userRow(writer, user.name).click();
+    await orderRow(writer, product).getByRole("button", { name: "Скасувати" }).click();
+    await expect(orderRow(writer, product)).toContainText("Скасовано");
+    await expect(orderRow(page, product)).toContainText("Створено");
+
+    const reads = [];
+    page.on("request", (req) => {
+      const path = new URL(req.url()).pathname;
+      if (path === transport(info, "stock.list") || path === transport(info, "orders.list"))
+        reads.push([path, req.headers().authorization]);
+    });
+    await setVisibility("visible");
+    await expect(orderRow(page, product)).toContainText("Скасовано");
+    await expect(indicator).toContainText(`${product} · Доступно ${available + 1}`);
+    expect(reads.map(([path]) => path).sort()).toEqual(
+      [transport(info, "orders.list"), transport(info, "stock.list")].sort(),
+    );
+
+    const second = await place(2);
+    await userRow(page, other.name).click();
+    await expect(orderRow(page, "Other owner's order")).toBeVisible();
+    await expect(indicator).toContainText(`${product} · Доступно ${available}`);
+    await setVisibility("hidden");
+    const writerRow = writer.locator(`tr[data-order="${second.order.id}"]`);
+    await writer.reload();
+    await userRow(writer, user.name).click();
+    await writerRow.getByRole("button", { name: "Скасувати" }).click();
+    await expect(writerRow).toContainText("Скасовано");
+    reads.length = 0;
+    await setVisibility("visible");
+    await expect(indicator).toContainText(`${product} · Доступно ${available + 1}`);
+    await expect(orderRow(page, "Other owner's order")).toBeVisible();
+    await expect(orderRow(page, product)).toHaveCount(0);
+    expect(reads.filter(([path]) => path === transport(info, "orders.list")))
+      .toEqual([[transport(info, "orders.list"), `Bearer ${other.id}`]]);
+  } finally {
+    await writer.close();
+  }
+});
+
+test("Workspace change cursors recover a missed update and reread only affected data", async ({
+  page, request,
+}, info) => {
+  test.skip(isReact(info));
+  const { user } = await fixture(request, info, "CursorWriter", []);
+  const { user: observer } = await fixture(request, info, "CursorObserver", [["Observer order", 1]]);
+  const saved = await request.put("/cart", {
+    headers: auth(user.id),
+    data: { revision: 0, lines: [{ sku: "paper", quantity: 1 }] },
+  });
+  expect(saved.ok()).toBeTruthy();
+  const checkout = await request.post("/cart/checkout", {
+    headers: auth(user.id),
+    data: { requestId: crypto.randomUUID(), revision: 1 },
+  });
+  expect(checkout.status()).toBe(201);
+  const placed = await checkout.json();
+  const item = placed.stock[0];
+  const cursorPath = transport(info, "workspace.changes");
+  let cursorReads = 0;
+  const dataReads = [];
+  const dataPaths = ["orders.list", "orders.listPage", "stock.list"].map((id) => transport(info, id));
+  page.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if (path === cursorPath && req.headers().authorization === `Bearer ${observer.id}`) cursorReads++;
+    if (dataPaths.includes(path)) dataReads.push(path);
+  });
+  await page.goto("/orders?updates=server");
+  await userRow(page, observer.name).click();
+  await expect(orderRow(page, "Observer order")).toBeVisible();
+  const indicator = page.getByRole("region", { name: "Залишки товарів" });
+  await expect(indicator).toContainText(`${item.product} · Доступно ${item.available}`);
+  await expect.poll(() => cursorReads).toBeGreaterThanOrEqual(2);
+
+  const matchesCursor = (url) => url.pathname === cursorPath;
+  const reject = (route) => route.abort();
+  await page.route(matchesCursor, reject);
+  const missed = page.waitForEvent("requestfailed", (req) => matchesCursor(new URL(req.url())));
+  const cancelled = await request.post("/cart/orders/cancel", {
+    headers: auth(user.id),
+    data: { id: placed.order.id },
+  });
+  expect(cancelled.ok()).toBeTruthy();
+  await missed;
+  await expect(indicator).toContainText(`${item.product} · Доступно ${item.available}`);
+  dataReads.length = 0;
+  await page.unroute(matchesCursor, reject);
+  await expect(indicator).toContainText(`${item.product} · Доступно ${item.available + 1}`);
+  await expect(orderRow(page, "Observer order")).toBeVisible();
+  expect(dataReads).toEqual([transport(info, "stock.list")]);
+
+  const pageRead = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === transport(info, "orders.listPage"));
+  await page.getByRole("checkbox", { name: "Показувати по 5 замовлень" }).check();
+  await pageRead;
+  dataReads.length = 0;
+  const created = await request.post("/orders", {
+    headers: auth(observer.id),
+    data: { product: "Order from another client", quantity: 1 },
+  });
+  expect(created.status()).toBe(201);
+  await expect(orderRow(page, "Order from another client")).toBeVisible();
+  expect(dataReads).toEqual([transport(info, "orders.listPage")]);
+});
+
 test("ARC keeps newer stock and the selected owner's cart after a late checkout receipt", async ({
   page,
   request,

@@ -15,6 +15,7 @@ export function openCartRepository(
   const carts = new Map<string, Cart>();
   const receipts = new Map<string, { revision: number; result: CheckoutResult }>();
   const cancellations = new Map<string, Infer<typeof CancelCheckoutOrder.output>>();
+  let stockVersion = 0;
   const stock = new Map<string, StockItem>([
     ["notebook", { sku: "notebook", product: "Блокнот А5", available: 8, revision: 1 }],
     ["paper", { sku: "paper", product: "Папір А4", available: 12, revision: 1 }],
@@ -74,6 +75,7 @@ export function openCartRepository(
     }));
     const emptyCart: Cart = { revision: cart.revision + 1, lines: [] };
     for (const item of changedStock) stock.set(item.sku, item);
+    stockVersion++;
     carts.set(owner, emptyCart);
     const result = { order, cart: emptyCart, stock: changedStock };
     receipts.set(key, { revision: input.revision, result });
@@ -93,6 +95,7 @@ export function openCartRepository(
     });
     const order = saveOrder({ ...current, cancelled: true, revision: current.revision + 1 });
     for (const item of changedStock) stock.set(item.sku, item);
+    stockVersion++;
     const result = { order, stock: changedStock };
     cancellations.set(id, result);
     return { result };
@@ -104,5 +107,6 @@ export function openCartRepository(
     checkout: async (owner: string, input: CheckoutInput) => checkout(owner, input),
     cancelCheckoutOrder: async (id: string, owner: string) => cancelCheckoutOrder(id, owner),
     listStock: async () => Array.from(stock.values()),
+    stockVersion: () => stockVersion,
   };
 }

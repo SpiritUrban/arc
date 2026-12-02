@@ -15,7 +15,7 @@ export const title = "Деталі замовлення — ARC Workspace";
 
 export default function OrderDetail({ bind }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
   const scoped = bind(orderClient);
-  const { query: order, mutation } = scoped.entity(GetOrder);
+  const { query: order, mutation } = scoped.entity(GetOrder, { refreshOnVisible: true });
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
   const cancelCheckoutOrder = scoped.mutation(CancelCheckoutOrder, {

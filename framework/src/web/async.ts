@@ -64,6 +64,7 @@ type WebResourceOptions<T, I> = {
   partition?: () => string | number;
   enabled?: () => boolean;
   cache?: boolean;
+  refreshOnVisible?: boolean;
 };
 
 const queryCacheLimit = 32;
@@ -364,6 +365,20 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
         void resource.refresh(sources.find((d) => d._trace)?._trace);
       };
       for (const dep of sources) stops.push(dep.subscribe(reload));
+      if (def.refreshOnVisible && typeof document !== "undefined") {
+        const page = document;
+        const refreshVisible = () => {
+          if (page.visibilityState !== "visible") return;
+          if (def.partition) {
+            const revalidate = resource[captureResourceRevalidation]();
+            revalidate({ traceId: identity() });
+          } else if (def.enabled?.() ?? true) {
+            void resource.refresh();
+          }
+        };
+        page.addEventListener("visibilitychange", refreshVisible);
+        stops.push(() => page.removeEventListener("visibilitychange", refreshVisible));
+      }
       void resource.refresh();
     },
     dispose() {

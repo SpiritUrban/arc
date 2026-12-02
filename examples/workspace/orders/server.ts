@@ -17,6 +17,7 @@ import { CancelCheckoutOrder, Checkout, GetCart, ListStock, SaveCart } from "../
 import { openCartRepository } from "../cart/repository.ts";
 import { ListOrders, ListOrderPage, GetOrder, CreateOrder, UpdateOrder, CancelOrder, compareOrderIds, isOrderActive, matchesOrderStatus, orderTotal, type Order, type OrderFormInput } from "./contracts.ts";
 import { orderDetailPattern, ordersPath } from "./paths.ts";
+import { WorkspaceChanges } from "./contracts.ts";
 
 type OrderEdit = Infer<typeof UpdateOrder.input>;
 type OrderPatch = ReturnType<typeof priceOrderFields> | Pick<Order, "cancelled">;
@@ -46,6 +47,8 @@ const ordersRepository = resource({
   effects: ["memory.write"],
   open: () => {
     const ordersByOwner = new Map<string, Map<string, Order>>();
+    const orderVersions = new Map<string, number>();
+    const epoch = randomUUID();
 
     function forOwner(userId: string) {
       return Array.from(ordersByOwner.get(userId)?.values() ?? []);
@@ -62,6 +65,7 @@ const ordersRepository = resource({
         ordersByOwner.set(order.userId, owned);
       }
       owned.set(order.id, order);
+      orderVersions.set(order.userId, (orderVersions.get(order.userId) ?? 0) + 1);
       return order;
     }
 
@@ -73,9 +77,17 @@ const ordersRepository = resource({
       return save({ ...current, ...changes, revision: current.revision + 1 });
     }
 
+    const cart = openCartRepository(save, find);
     return {
-      ...openCartRepository(save, find),
+      ...cart,
       save: async (order: Order) => save(order),
+      async changes(userId: string) {
+        return {
+          epoch,
+          orders: orderVersions.get(userId) ?? 0,
+          stock: cart.stockVersion(),
+        };
+      },
       async list(userId: string, filter: Infer<typeof ListOrders.input>) {
         const orders = forOwner(userId);
         return filter.cancelled === undefined
@@ -107,6 +119,12 @@ const ordersRepository = resource({
 });
 
 const needs = { user: currentUser, orders: ordersRepository };
+const workspaceChanges = http.get("/workspace/changes", WorkspaceChanges, {
+  needs,
+  async run({ user, orders }) {
+    return ok(await orders.changes(user.id));
+  },
+});
 const orderWrite = { needs, effects: ["orders.write"] };
 const createOrder = http.post(ordersPath, CreateOrder, {
   ...orderWrite,
@@ -207,5 +225,5 @@ class Orders {
 }
 
 export const orders = handlerModule("orders", Orders, {
-  routes: [createOrder, updateOrder, cancelOrder, getCart, saveCart, listStock, checkout, cancelCheckoutOrder],
+  routes: [createOrder, updateOrder, cancelOrder, getCart, saveCart, listStock, checkout, cancelCheckoutOrder, workspaceChanges],
 });

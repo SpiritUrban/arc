@@ -33,6 +33,7 @@ export const ordersData = remoteApi({
   bearer: (owner) => owner,
 }).query(ListOrders, {
   cache: true,
+  refreshOnVisible: true,
   enabled: (_owner, paginated) => !paginated,
   key: (owner) => owner,
   partition: (owner) => owner,
@@ -46,6 +47,7 @@ const historyClient = remoteApi({
 export const ordersHistory = historyClient.query(ListOrders, {
   id: "orders.history",
   cache: true,
+  refreshOnVisible: true,
   enabled: (_owner, status, paginated) => status !== allStatuses && !paginated,
   partition: (owner) => owner,
   input: (_owner, status) => orderStatusInput(status),
@@ -65,6 +67,7 @@ export const ordersPageData = remoteApi({
 }).query(ListOrderPage, {
   id: "orders.history.page",
   cache: true,
+  refreshOnVisible: true,
   enabled: ({ enabled }) => enabled,
   partition: ({ owner }) => owner,
   input: ({ input }) => input,

@@ -49,6 +49,13 @@ export function compareOrderIds(left: Order, right: Order): number {
 // операцію для внутрішнього HTTP-транспорту ARC.
 const orderFilters = { cancelled: s.boolean().optional() };
 
+export const WorkspaceChanges = operationContract({
+  id: "workspace.changes",
+  input: s.object({}),
+  output: s.object({ epoch: s.uuid(), orders: s.int({ min: 0 }), stock: s.int({ min: 0 }) }),
+  expose: { web: true },
+});
+
 export const ListOrders = operationContract({
   id: "orders.list",
   input: s.object(orderFilters),
