@@ -68,8 +68,9 @@ export async function remoteCall<C extends OperationContract>(
     start = performance.now();
   let outcome: "ok" | "business_error" | "fault" | "cancelled" = "fault";
   browserEvent(telemetry, node, "remote.started", trace, { spanId });
+  let response: Response | undefined;
   try {
-    const response = await (options.fetch ?? globalThis.fetch)(
+    response = await (options.fetch ?? globalThis.fetch)(
       `${options.baseUrl ?? ""}/_arc/call/${encodeURIComponent(contract.id)}`,
       {
         method: "POST",
@@ -113,6 +114,9 @@ export async function remoteCall<C extends OperationContract>(
     if (options.signal?.aborted) {
       outcome = "cancelled";
       return { ok: false, kind: "cancelled" };
+    }
+    if (response && !response.ok) {
+      return { ok: false, kind: "fault", fault: { code: "REMOTE_FAULT", status: response.status } };
     }
     return {
       ok: false,

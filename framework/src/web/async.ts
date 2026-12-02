@@ -267,6 +267,8 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
       let input: I;
       browserEvent(telemetry, def.id, "resource.started", trace, { spanId });
       let outcome: ResourceSnapshot<T>["outcome"] = "fault";
+      let loading = false;
+      let retryableFault = false;
       let requestKey: string | number | undefined;
       let keyResolved = false;
       const updates: ((data: T) => T)[] = [];
@@ -286,10 +288,12 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
           : ({} as I);
         const variant = def.partition && { partition: def.partition(), input };
         pendingRead.variant = variant;
+        loading = true;
         const loaded: any = await def.load(input, {
           signal,
           trace: childTrace,
         });
+        loading = false;
         if (!currentRequest()) {
           outcome = "cancelled";
           return;
@@ -301,6 +305,10 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
               : loaded.kind === "cancelled"
                 ? "cancelled"
                 : "business_error";
+          if (outcome === "fault") {
+            const status = loaded.fault?.status;
+            retryableFault = status === 0 || status === 408 || (status >= 500 && status < 600);
+          }
           set(
             {
               ...readSnapshot(),
@@ -327,6 +335,7 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
         }
       } catch (error) {
         outcome = currentRequest() ? "fault" : "cancelled";
+        retryableFault = loading;
         if (outcome === "fault")
           set(
             {
@@ -348,7 +357,7 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
           outcome,
         });
         const failed = outcome === "fault" || outcome === "business_error";
-        const retry = outcome === "fault" && retryFault ? trace : finished?.retryAfterFailure;
+        const retry = retryFault && retryableFault ? trace : finished?.retryAfterFailure;
         if (failed && retry && currentRequest()) void resource.refresh(retry);
       }
     },

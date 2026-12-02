@@ -460,12 +460,16 @@ test("refresh signals retry a fault once and leave a repeated failure visible", 
   const changed = state({ id: "refresh-retry.changed", initial: 0 });
   let reads = 0;
   let failures = 0;
+  let status: number | undefined;
+  let plainResponse = false;
   const rows = query(read, {
     refreshOn: changed,
     async fetch() {
       reads++;
       if (failures > 0) {
         failures--;
+        if (plainResponse) return new Response("Unauthorized", { status });
+        if (status) return Response.json({ ok: false, fault: { code: "TEST_FAULT" } }, { status });
         throw new Error("Offline");
       }
       return Response.json({ ok: true, value: `Read ${reads}` });
@@ -489,6 +493,29 @@ test("refresh signals retry a fault once and leave a repeated failure visible", 
     assert.equal(failures, 1);
     assert.equal(rows.result()?.kind, "fault");
     assert.equal(rows.data(), "Read 3");
+
+    status = 503;
+    changed.set(3);
+    await settle();
+    assert.equal(reads, 7);
+    assert.equal(rows.data(), "Read 7");
+
+    failures = 2;
+    status = 401;
+    changed.set(4);
+    await settle();
+    assert.equal(reads, 8);
+    assert.equal(failures, 1);
+    assert.deepEqual(rows.result(), { ok: false, kind: "fault", fault: { code: "TEST_FAULT", status: 401 } });
+    assert.equal(rows.data(), "Read 7");
+
+    plainResponse = true;
+    failures = 2;
+    changed.set(5);
+    await settle();
+    assert.equal(reads, 9);
+    assert.equal(failures, 1);
+    assert.deepEqual(rows.result(), { ok: false, kind: "fault", fault: { code: "REMOTE_FAULT", status: 401 } });
   } finally {
     rows.dispose();
     changed.dispose();
