@@ -455,6 +455,46 @@ test("refresh signals invalidate cached variants only in the current partition",
   }
 });
 
+test("refresh signals retry a fault once and leave a repeated failure visible", async () => {
+  const read = operationContract({ id: "refresh-retry.read", input: s.object({}), output: s.string() });
+  const changed = state({ id: "refresh-retry.changed", initial: 0 });
+  let reads = 0;
+  let failures = 0;
+  const rows = query(read, {
+    refreshOn: changed,
+    async fetch() {
+      reads++;
+      if (failures > 0) {
+        failures--;
+        throw new Error("Offline");
+      }
+      return Response.json({ ok: true, value: `Read ${reads}` });
+    },
+  });
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  try {
+    rows.activate();
+    await settle();
+    assert.equal(rows.data(), "Read 1");
+    failures = 1;
+    changed.set(1);
+    await settle();
+    assert.equal(rows.data(), "Read 3");
+    assert.equal(rows.error(), undefined);
+
+    failures = 3;
+    changed.set(2);
+    await settle();
+    assert.equal(reads, 5);
+    assert.equal(failures, 1);
+    assert.equal(rows.result()?.kind, "fault");
+    assert.equal(rows.data(), "Read 3");
+  } finally {
+    rows.dispose();
+    changed.dispose();
+  }
+});
+
 test("mutation updates can copy a response field into state", async () => {
   const write = operationContract({
     id: "selection.write",

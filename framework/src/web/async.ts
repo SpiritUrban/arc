@@ -227,7 +227,7 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
         }
       };
     },
-    [captureResourceRevalidation]() {
+    [captureResourceRevalidation](retryFault = false) {
       const partition = def.partition?.();
       return (trace: TraceToken) => {
         if (disposed || partition === undefined) return;
@@ -243,10 +243,10 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
           browserEvent(telemetry, def.id, "resource.invalidated", trace, {
             data: { cachedVariants: invalidated, reread },
           });
-        if (reread) void resource.refresh(trace);
+        if (reread) void resource.refresh(trace, retryFault);
       };
     },
-    async refresh(trigger?: TraceToken | Event) {
+    async refresh(trigger?: TraceToken | Event, retryFault = false) {
       if (disposed) return;
       const trace = trigger && "traceId" in trigger
         ? trigger
@@ -347,9 +347,9 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
           duration: performance.now() - start,
           outcome,
         });
-        if (finished?.retryAfterFailure && (outcome === "fault" || outcome === "business_error") &&
-            currentRequest())
-          void resource.refresh(finished.retryAfterFailure);
+        const failed = outcome === "fault" || outcome === "business_error";
+        const retry = outcome === "fault" && retryFault ? trace : finished?.retryAfterFailure;
+        if (failed && retry && currentRequest()) void resource.refresh(retry);
       }
     },
     invalidate(trace?: TraceToken) {
@@ -371,10 +371,10 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
       }
       const refresh = (trace?: TraceToken) => {
         if (def.partition) {
-          const revalidate = resource[captureResourceRevalidation]();
+          const revalidate = resource[captureResourceRevalidation](true);
           revalidate(trace ?? { traceId: identity() });
         } else if (def.enabled?.() ?? true) {
-          void resource.refresh(trace);
+          void resource.refresh(trace, true);
         }
       };
       if (trigger) stops.push(trigger.subscribe(() => refresh(trigger._trace)));

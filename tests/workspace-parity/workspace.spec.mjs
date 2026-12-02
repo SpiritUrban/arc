@@ -798,10 +798,11 @@ test("Workspace change cursors recover a missed update and reread only affected 
   await missed;
   await expect(indicator).toContainText(`${item.product} · Доступно ${item.available}`);
   dataReads.length = 0;
+  await page.route((url) => url.pathname === transport(info, "stock.list"), reject, { times: 1 });
   await page.unroute(matchesCursor, reject);
   await expect(indicator).toContainText(`${item.product} · Доступно ${item.available + 1}`);
   await expect(orderRow(page, "Observer order")).toBeVisible();
-  expect(dataReads).toEqual([transport(info, "stock.list")]);
+  expect(dataReads).toEqual(Array(2).fill(transport(info, "stock.list")));
 
   const pageRead = page.waitForResponse((response) =>
     new URL(response.url()).pathname === transport(info, "orders.listPage"));

@@ -324,6 +324,8 @@ const cancel = orderClient.mutation(CancelCheckoutOrder, {
 
 `refreshOn: ordersChanged` підписує активний запит на сигнал. При зміні сигналу ARC перечитує запит, якщо той дозволений через `enabled`. Для запиту з `partition` ARC також видаляє кешовані варіанти поточної області. Значення сигналу не передається в контракт і не впливає на ключ кешу. `refreshOnVisible: true` застосовує те саме правило, коли вкладка стає видимою. [Сценарій кількох вкладок](../roadmap-0.13.md)
 
+Після технічного збою таке читання повторюється один раз, якщо воно досі належить поточному контексту запиту. Це дозволяє відновитися, коли сигнал уже отримано й нового сигналу про ту саму зміну не буде. Якщо повтор також завершується збоєм, запит зберігає останні завантажені дані й показує помилку.
+
 ## HTTP-транспорт
 
 Server `internalTransport(app)` обслуговує POST /_arc/call/:operation. Операція повинна явно мати `expose:{web:true}` на server. Browser descriptor не надає дозволу. Input/output/error details перевіряються сервером; client також перевіряє output. Internal exception не передає stack чи raw message. AbortSignal передається fetch і request executor настільки, наскільки дозволяє HTTP disconnect.
