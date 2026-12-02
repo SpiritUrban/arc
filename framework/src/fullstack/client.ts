@@ -1219,6 +1219,8 @@ type ClientQueryOptions<C extends OperationContract, Sources extends RemoteSourc
   key?: true | ((...values: SourceValues<Sources>) => string | number);
   cache?: boolean;
   refreshOnVisible?: boolean;
+  /** Revalidate when this signal changes, independently of the query input and cache key. */
+  refreshOn?: Readable<unknown>;
 } & (DirectQueryInput<C, Sources> | ({} extends Infer<C["input"]>
   ? {
       input?: (...values: SourceValues<Sources>) => Infer<C["input"]>;
@@ -1340,6 +1342,7 @@ function buildRemoteApi<const Sources extends RemoteSources, const Writes extend
         partition: bindQuerySource(query?.partition, from),
         cache: query?.cache,
         refreshOnVisible: query?.refreshOnVisible,
+        refreshOn: query?.refreshOn,
         baseUrl,
         fetch: fetchWithHeaders,
       }, true);
@@ -1485,6 +1488,7 @@ type RemoteResourceOptions<C extends OperationContract> = {
   key?: () => string | number;
   cache?: boolean;
   refreshOnVisible?: boolean;
+  refreshOn?: Readable<unknown>;
   enabled?: () => boolean;
   partition?: () => string | number;
   baseUrl?: string;
@@ -1589,7 +1593,7 @@ function createRemoteResource<C extends OperationContract>(
   const result = callable
     ? webResource<Infer<C["output"]>, Infer<C["input"]>>({ ...resource, callable: true })
     : webResource<Infer<C["output"]>, Infer<C["input"]>>(resource);
-  result.dependencies = [...from, client];
+  result.dependencies = [...(result.dependencies ?? []), client];
   result.relations = [{ to: contract, kind: "REMOTE_CALLS" }];
   const activate = result.activate.bind(result);
   result.activate = (telemetry) => {

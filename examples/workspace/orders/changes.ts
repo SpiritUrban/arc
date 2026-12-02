@@ -1,12 +1,10 @@
 import { remoteClient } from "@arc/framework/fullstack";
-import { stock } from "../cart/client.ts";
+import { batch, withWriteTrace } from "@arc/framework/web";
+import { ordersChanged, stockChanged } from "../change-signals.ts";
 import { selectedUser } from "../user-selection.ts";
-import { ordersData, ordersHistory, ordersPageData } from "./client.ts";
 import { WorkspaceChanges } from "./contracts.ts";
 
 export function workspaceChanges() {
-  const orderTargets = [ordersData, ordersHistory, ordersPageData].map((query) => query.revalidatePartition());
-  const stockTarget = stock.revalidatePartition();
   const client = remoteClient(WorkspaceChanges, {
     id: "workspace.changes.remote",
     fetch(url, init) {
@@ -35,10 +33,10 @@ export function workspaceChanges() {
     if (controller.signal.aborted) return;
     if (result.ok) {
       const next = result.value;
-      if (epoch !== next.epoch || knownOrders !== next.orders) {
-        for (const target of orderTargets) target.capture()(undefined, trace);
-      }
-      if (epoch !== next.epoch || knownStock !== next.stock) stockTarget.capture()(undefined, trace);
+      withWriteTrace(trace, () => batch(() => {
+        if (epoch !== next.epoch || knownOrders !== next.orders) ordersChanged.update((count) => count + 1);
+        if (epoch !== next.epoch || knownStock !== next.stock) stockChanged.update((count) => count + 1);
+      }));
       epoch = next.epoch;
       knownOrders = next.orders;
       knownStock = next.stock;
@@ -52,7 +50,8 @@ export function workspaceChanges() {
     runtime: "browser" as const,
     relations: [
       { to: client, kind: "DEPENDS_ON" as const },
-      ...[...orderTargets, stockTarget].map(({ target }) => ({ to: target, kind: "INVALIDATES" as const })),
+      { to: ordersChanged, kind: "UPDATES" as const },
+      { to: stockChanged, kind: "UPDATES" as const },
     ],
     activate(telemetry: Parameters<typeof client.activate>[0]) {
       if (typeof window === "undefined" || new URL(window.location.href).searchParams.get("updates") !== "server")

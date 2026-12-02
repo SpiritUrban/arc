@@ -65,6 +65,7 @@ type WebResourceOptions<T, I> = {
   enabled?: () => boolean;
   cache?: boolean;
   refreshOnVisible?: boolean;
+  refreshOn?: Readable<unknown>;
 };
 
 const queryCacheLimit = 32;
@@ -200,7 +201,7 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
   const resource = Object.assign(value, {
     kind: "web-resource" as const,
     runtime: "browser" as const,
-    dependencies: sources,
+    dependencies: def.refreshOn && !sources.includes(def.refreshOn) ? [...sources, def.refreshOn] : sources,
     metadata: { scope: def.scope ?? "application" },
     data: projections[0] as Computed<T | undefined>,
     loading: projections[1] as Computed<boolean>,
@@ -364,17 +365,23 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
       const reload = () => {
         void resource.refresh(sources.find((d) => d._trace)?._trace);
       };
-      for (const dep of sources) stops.push(dep.subscribe(reload));
+      const trigger = def.refreshOn;
+      for (const dep of sources) {
+        if (dep !== trigger) stops.push(dep.subscribe(reload));
+      }
+      const refresh = (trace?: TraceToken) => {
+        if (def.partition) {
+          const revalidate = resource[captureResourceRevalidation]();
+          revalidate(trace ?? { traceId: identity() });
+        } else if (def.enabled?.() ?? true) {
+          void resource.refresh(trace);
+        }
+      };
+      if (trigger) stops.push(trigger.subscribe(() => refresh(trigger._trace)));
       if (def.refreshOnVisible && typeof document !== "undefined") {
         const page = document;
         const refreshVisible = () => {
-          if (page.visibilityState !== "visible") return;
-          if (def.partition) {
-            const revalidate = resource[captureResourceRevalidation]();
-            revalidate({ traceId: identity() });
-          } else if (def.enabled?.() ?? true) {
-            void resource.refresh();
-          }
+          if (page.visibilityState === "visible") refresh();
         };
         page.addEventListener("visibilitychange", refreshVisible);
         stops.push(() => page.removeEventListener("visibilitychange", refreshVisible));

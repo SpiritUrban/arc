@@ -1,6 +1,7 @@
 import { entityUpdates, remoteApi } from "@arc/framework/fullstack";
 import { derive, state } from "@arc/framework/web";
 import { selectedUser } from "../user-selection.ts";
+import { ordersChanged } from "../change-signals.ts";
 import { CancelOrder, CreateOrder, GetOrder, ListOrderPage, ListOrders, UpdateOrder, compareOrderIds, matchesOrderStatus, type Order } from "./contracts.ts";
 import type { orderStatuses } from "./messages.ts";
 
@@ -34,6 +35,7 @@ export const ordersData = remoteApi({
 }).query(ListOrders, {
   cache: true,
   refreshOnVisible: true,
+  refreshOn: ordersChanged,
   enabled: (_owner, paginated) => !paginated,
   key: (owner) => owner,
   partition: (owner) => owner,
@@ -48,6 +50,7 @@ export const ordersHistory = historyClient.query(ListOrders, {
   id: "orders.history",
   cache: true,
   refreshOnVisible: true,
+  refreshOn: ordersChanged,
   enabled: (_owner, status, paginated) => status !== allStatuses && !paginated,
   partition: (owner) => owner,
   input: (_owner, status) => orderStatusInput(status),
@@ -68,6 +71,7 @@ export const ordersPageData = remoteApi({
   id: "orders.history.page",
   cache: true,
   refreshOnVisible: true,
+  refreshOn: ordersChanged,
   enabled: ({ enabled }) => enabled,
   partition: ({ owner }) => owner,
   input: ({ input }) => input,
