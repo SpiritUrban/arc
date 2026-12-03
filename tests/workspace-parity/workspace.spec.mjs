@@ -1402,3 +1402,33 @@ test("ORD-04–06 · ownership, detail update and independent cancellation", asy
   await page.getByRole("link", { name: "← Усі замовлення" }).click();
   await expect(orderRow(page, third.product)).toContainText("Скасовано");
 });
+
+test("ARC opens a deep-linked order after retrying the first detail read", async ({ page, request }, info) => {
+  test.skip(isReact(info));
+  const product = "Замовлення для прямого посилання";
+  const created = await request.post(orderPath(info), {
+    headers: auth(demo),
+    data: { product, quantity: 1 },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+
+  const detailPath = transport(info, "orders.get");
+  const detailReads = [];
+  page.on("request", (read) => {
+    if (new URL(read.url()).pathname === detailPath) detailReads.push(read.postDataJSON());
+  });
+  await page.route((url) => url.pathname === detailPath, (route) => route.abort(), { times: 1 });
+  await page.goto(`/orders/${id}`);
+  const detail = orderDetail(page);
+  const orderHeading = detail.getByRole("heading", { name: product });
+  const retry = detail.getByRole("button", { name: "Повторити завантаження замовлення" });
+  await expect(detail.getByText("Не вдалося завантажити замовлення.")).toBeVisible();
+  await expect(orderHeading).toHaveCount(0);
+  expect(detailReads).toEqual([{ id }]);
+
+  await retry.click();
+  await expect(orderHeading).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(detailReads).toEqual([{ id }, { id }]);
+});
