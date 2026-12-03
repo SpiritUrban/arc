@@ -1,5 +1,5 @@
 import { order, orderClient, reconcileOrder } from "../orders/client.ts";
-import { stockChanged } from "../change-signals.ts";
+import { refreshOnWorkspaceVisible, stockChanged } from "../change-signals.ts";
 import { CancelCheckoutOrder, Checkout, GetCart, ListStock, SaveCart } from "./contracts.ts";
 
 export const cart = orderClient.query(GetCart, { cache: true });
@@ -7,7 +7,7 @@ export const stock = orderClient.query(ListStock, {
   cache: true,
   partition: () => "catalog",
   key: () => "catalog",
-  refreshOnVisible: true,
+  refreshOnVisible: refreshOnWorkspaceVisible,
   refreshOn: stockChanged,
 });
 

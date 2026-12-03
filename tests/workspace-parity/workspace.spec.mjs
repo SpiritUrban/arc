@@ -752,6 +752,148 @@ test("ARC refreshes stock and the selected owner's history when a tab becomes vi
   }
 });
 
+test("Workspace compares visibility refresh and server polling on the same order", async ({
+  context, request,
+}, info) => {
+  test.skip(isReact(info));
+  const product = "Synchronization comparison";
+  const { user } = await fixture(request, info, "SyncComparison", [[product, 1]]);
+  const observers = await Promise.all([context.newPage(), context.newPage()]);
+  const [visible, polling] = observers;
+  const writer = await context.newPage();
+  const operations = ["workspace.changes", "orders.listPage", "stock.list"];
+  const paths = new Map(operations.map((id) => [transport(info, id), id]));
+  const counts = observers.map((page) => {
+    const reads = [];
+    page.on("request", (req) => {
+      const operation = paths.get(new URL(req.url()).pathname);
+      if (operation) reads.push(operation);
+    });
+    return reads;
+  });
+  const summarize = (reads) => Object.fromEntries(operations.map((id) =>
+    [id, reads.filter((operation) => operation === id).length]));
+  const setVisibility = (page, value) => page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, value);
+
+  await Promise.all(observers.map(async (page, i) => {
+    await page.goto(i === 0 ? "/orders" : "/orders?updates=server");
+    await userRow(page, user.name).click();
+    await page.getByRole("checkbox", { name: "Показувати по 5 замовлень" }).check();
+    await expect(orderRow(page, product)).toContainText("Створено");
+  }));
+  await writer.goto("/orders");
+  await userRow(writer, user.name).click();
+  await expect(orderRow(writer, product)).toContainText("Створено");
+  await expect.poll(() => counts[1].filter((id) => id === "workspace.changes").length).toBeGreaterThanOrEqual(3);
+
+  for (const reads of counts) reads.length = 0;
+  // A fixed interval lets both modes accrue requests over the same idle window.
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  const idle = counts.map(summarize);
+  expect(idle[0]).toEqual({ "workspace.changes": 0, "orders.listPage": 0, "stock.list": 0 });
+  expect(idle[1]["workspace.changes"]).toBeGreaterThanOrEqual(1);
+  expect(idle[1]["orders.listPage"]).toBe(0);
+  expect(idle[1]["stock.list"]).toBe(0);
+
+  for (const reads of counts) reads.length = 0;
+  const confirmed = writer.waitForResponse((response) =>
+    new URL(response.url()).pathname === transport(info, "orders.cancel") && response.ok())
+    .then(() => performance.now());
+  await orderRow(writer, product).getByRole("button", { name: "Скасувати" }).click();
+  const confirmedAt = await confirmed;
+  await expect(orderRow(polling, product)).toContainText("Скасовано");
+  const pollingMs = Math.round(performance.now() - confirmedAt);
+  expect(summarize(counts[1])["orders.listPage"]).toBe(1);
+  expect(summarize(counts[1])["stock.list"]).toBe(0);
+  await expect(orderRow(visible, product)).toContainText("Створено");
+  const resumedAt = performance.now();
+  await setVisibility(visible, "visible");
+  await expect(orderRow(visible, product)).toContainText("Скасовано");
+  const visibilityMs = Math.round(performance.now() - resumedAt);
+  expect(summarize(counts[0])).toEqual({ "workspace.changes": 0, "orders.listPage": 1, "stock.list": 1 });
+  const change = counts.map(summarize);
+
+  await setVisibility(polling, "hidden");
+  counts[1].length = 0;
+  const unchanged = polling.waitForResponse((response) =>
+    paths.get(new URL(response.url()).pathname) === "workspace.changes" && response.ok());
+  await setVisibility(polling, "visible");
+  await unchanged;
+  expect(summarize(counts[1])).toEqual({ "workspace.changes": 1, "orders.listPage": 0, "stock.list": 0 });
+
+  await setVisibility(polling, "hidden");
+  counts[1].length = 0;
+  const created = await request.post("/orders", {
+    headers: auth(user.id),
+    data: { product: "Order while polling is paused", quantity: 1 },
+  });
+  expect(created.status()).toBe(201);
+  // Wait longer than one polling interval to detect an uncancelled timer.
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const hidden = summarize(counts[1]);
+  expect(hidden).toEqual({ "workspace.changes": 0, "orders.listPage": 0, "stock.list": 0 });
+  await expect(orderRow(polling, "Order while polling is paused")).toHaveCount(0);
+  await setVisibility(polling, "visible");
+  await expect(orderRow(polling, "Order while polling is paused")).toBeVisible();
+  const resumed = summarize(counts[1]);
+  expect(resumed["workspace.changes"]).toBeGreaterThanOrEqual(1);
+  expect(resumed["orders.listPage"]).toBe(1);
+  expect(resumed["stock.list"]).toBe(0);
+  console.log("Workspace synchronization", JSON.stringify({
+    idle, pollingMs, visibilityMs, change, hidden, resumed,
+  }));
+
+  await polling.getByRole("link", { name: "Кошик" }).click();
+  await expect(polling).toHaveURL(/\/cart$/);
+  await expect(polling.getByRole("region", { name: "Оформлення кошика" })).toBeVisible();
+  counts[1].length = 0;
+  const stockRefresh = polling.waitForRequest((req) =>
+    paths.get(new URL(req.url()).pathname) === "stock.list");
+  await setVisibility(polling, "visible");
+  await stockRefresh;
+  expect(summarize(counts[1])["workspace.changes"]).toBe(0);
+});
+
+test("Workspace backs off failed change checks and resumes when the browser comes online", async ({
+  page, request,
+}, info) => {
+  test.skip(isReact(info));
+  const { user } = await fixture(request, info, "PollingRecovery", [["Order before interruption", 1]]);
+  const cursorPath = transport(info, "workspace.changes");
+  const matchesCursor = (url) => url.pathname === cursorPath;
+  const ownerCursor = (req) => matchesCursor(new URL(req.url())) &&
+    req.headers().authorization === `Bearer ${user.id}`;
+  await page.goto("/orders?updates=server");
+  const seeded = page.waitForResponse((response) => ownerCursor(response.request()) && response.ok());
+  await userRow(page, user.name).click();
+  await seeded;
+  await expect(orderRow(page, "Order before interruption")).toBeVisible();
+
+  const failures = [];
+  await page.route(matchesCursor, async (route) => {
+    failures.push(performance.now());
+    await route.abort();
+  }, { times: 2 });
+  const created = await request.post("/orders", {
+    headers: auth(user.id),
+    data: { product: "Order during interruption", quantity: 1 },
+  });
+  expect(created.status()).toBe(201);
+  await expect.poll(() => failures.length).toBe(2);
+  expect(failures[1] - failures[0]).toBeGreaterThanOrEqual(1800);
+  await expect(orderRow(page, "Order during interruption")).toHaveCount(0);
+
+  const recovered = page.waitForResponse((response) => ownerCursor(response.request()) && response.ok(), { timeout: 3000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await recovered;
+  await expect(orderRow(page, "Order during interruption")).toBeVisible();
+  const nextCheck = await page.waitForRequest(ownerCursor, { timeout: 3000 });
+  expect(nextCheck).toBeTruthy();
+});
+
 test("Workspace change cursors recover a missed update and reread only affected data", async ({
   page, request,
 }, info) => {
@@ -876,11 +1018,11 @@ test("Workspace change cursors recover a missed update and reread only affected 
     status: 404,
     json: { ok: false, kind: "business_error", error: "ORDER_NOT_FOUND" },
   }), { times: 1 });
-  const refreshVisible = () => page.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
+  const editFromAnotherClient = (quantity) => request.put(`/orders/${id}`, {
+    headers: auth(observer.id),
+    data: { product: "Edited from another client", quantity },
   });
-  await refreshVisible();
+  expect((await editFromAnotherClient(3)).ok()).toBeTruthy();
   await expect(orderDetail(page).getByText("Замовлення не знайдено або недоступне.")).toBeVisible();
   await expect(orderDetail(page).getByText("Edited from another client")).toHaveCount(0);
   await expect(orderDetail(page).getByRole("button", { name: "Зберегти зміни" })).toHaveCount(0);
@@ -888,12 +1030,13 @@ test("Workspace change cursors recover a missed update and reread only affected 
   await expect(retryDetail).toHaveCount(0);
 
   await page.route((url) => url.pathname === detailPath, reject, { times: 2 });
-  await refreshVisible();
+  expect((await editFromAnotherClient(4)).ok()).toBeTruthy();
   await expect(retryDetail).toBeVisible();
   await expect(orderDetail(page).getByText("Edited from another client")).toHaveCount(0);
   await expect(orderDetail(page).getByRole("button", { name: "Зберегти зміни" })).toHaveCount(0);
   await retryDetail.click();
   await expect(orderDetail(page)).toContainText("Edited from another client");
+  await expect(orderDetail(page)).toContainText("Кількість 4");
   await expect(retryDetail).toHaveCount(0);
 });
 

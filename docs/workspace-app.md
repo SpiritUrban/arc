@@ -46,6 +46,8 @@ npm test
 
 Деталі залишаються видимими після тимчасового збою, якщо замовлення вже було завантажено. Відповідь `ORDER_NOT_FOUND` приховує деталі та дії й показує повідомлення про недоступність. Подальший тимчасовий збій дозволяє повторити читання, а деталі повертаються після успішної відповіді. [Сторінка деталей](../examples/workspace/pages/orders/%5Bid%5D.tsx) · [Браузерний сценарій](../tests/workspace-parity/workspace.spec.mjs)
 
+Режим `/orders?updates=server` оновлює відкриту вкладку за серверними лічильниками та призупиняє їх читання, коли вкладку приховано. [Порівняння режимів у 0.15](roadmap-0.15.md)
+
 ## Структура та graph
 
 - `examples/workspace/app.ts` — composition users/orders, health route, Workspace web entry, createApp factory.

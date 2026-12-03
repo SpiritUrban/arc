@@ -735,7 +735,7 @@ type RouteQueryInputField<Input, Sources> =
 type RouteQueryOptions<Client extends PageRemoteClient> = {
   id?: string;
   cache?: boolean;
-  refreshOnVisible?: boolean;
+  refreshOnVisible?: boolean | (() => boolean);
   refreshOn?: Readable<unknown>;
 } & Pick<ClientQueryOptions<Client>, "key" & keyof ClientQueryOptions<Client>>;
 

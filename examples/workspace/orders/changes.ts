@@ -1,8 +1,11 @@
 import { remoteClient } from "@arc/framework/fullstack";
 import { batch, withWriteTrace } from "@arc/framework/web";
-import { ordersChanged, stockChanged } from "../change-signals.ts";
+import { ordersChanged, serverUpdatesActive, stockChanged } from "../change-signals.ts";
 import { selectedUser } from "../user-selection.ts";
 import { WorkspaceChanges } from "./contracts.ts";
+
+const pollInterval = 1000;
+const maxPollInterval = 8000;
 
 function createWorkspaceChanges() {
   const client = remoteClient(WorkspaceChanges, {
@@ -20,9 +23,15 @@ function createWorkspaceChanges() {
   let knownOrders: number | undefined;
   let knownStock: number | undefined;
   let epoch: string | undefined;
+  let delay = pollInterval;
   function cancelPoll() {
     request?.abort();
     clearTimeout(timer);
+  }
+
+  function resumePolling() {
+    cancelPoll();
+    if (document.visibilityState === "visible") void poll();
   }
 
   async function poll() {
@@ -32,6 +41,7 @@ function createWorkspaceChanges() {
     const result = await client.call({}, { signal: controller.signal, trace });
     if (controller.signal.aborted) return;
     if (result.ok) {
+      delay = pollInterval;
       const next = result.value;
       withWriteTrace(trace, () => batch(() => {
         if (epoch !== next.epoch || knownOrders !== next.orders) ordersChanged.update((count) => count + 1);
@@ -40,8 +50,10 @@ function createWorkspaceChanges() {
       epoch = next.epoch;
       knownOrders = next.orders;
       knownStock = next.stock;
+    } else {
+      delay = Math.min(delay * 2, maxPollInterval);
     }
-    timer = setTimeout(poll, 1000);
+    timer = setTimeout(poll, delay);
   }
 
   return {
@@ -52,26 +64,36 @@ function createWorkspaceChanges() {
       { to: client, kind: "DEPENDS_ON" as const },
       { to: ordersChanged, kind: "UPDATES" as const },
       { to: stockChanged, kind: "UPDATES" as const },
+      { to: serverUpdatesActive, kind: "UPDATES" as const },
     ],
     activate(telemetry: Parameters<typeof client.activate>[0]) {
       if (stop || typeof window === "undefined" ||
           new URL(window.location.href).searchParams.get("updates") !== "server")
         return;
       client.activate(telemetry);
+      serverUpdatesActive.set(true);
       stop = selectedUser.subscribe(() => {
-        cancelPoll();
         knownOrders = undefined;
-        void poll();
+        delay = pollInterval;
+        resumePolling();
       });
-      void poll();
+      document.addEventListener("visibilitychange", resumePolling);
+      window.addEventListener("online", resumePolling);
+      resumePolling();
     },
     dispose() {
+      if (stop) serverUpdatesActive.set(false);
       stop?.();
       stop = undefined;
+      if (typeof document !== "undefined")
+        document.removeEventListener("visibilitychange", resumePolling);
+      if (typeof window !== "undefined")
+        window.removeEventListener("online", resumePolling);
       cancelPoll();
       knownOrders = undefined;
       knownStock = undefined;
       epoch = undefined;
+      delay = pollInterval;
     },
   };
 }

@@ -64,7 +64,7 @@ type WebResourceOptions<T, I> = {
   partition?: () => string | number;
   enabled?: () => boolean;
   cache?: boolean;
-  refreshOnVisible?: boolean;
+  refreshOnVisible?: boolean | (() => boolean);
   refreshOn?: Readable<unknown>;
 };
 
@@ -387,10 +387,12 @@ export function webResource<T, I = unknown>(def: WebResourceOptions<T, I>): WebR
         }
       };
       if (trigger) stops.push(trigger.subscribe(() => refresh(trigger._trace)));
-      if (def.refreshOnVisible && typeof document !== "undefined") {
+      const visibilityRule = def.refreshOnVisible;
+      if (visibilityRule && typeof document !== "undefined") {
         const page = document;
         const refreshVisible = () => {
-          if (page.visibilityState === "visible") refresh();
+          if (page.visibilityState === "visible" &&
+              (visibilityRule === true || visibilityRule())) refresh();
         };
         page.addEventListener("visibilitychange", refreshVisible);
         stops.push(() => page.removeEventListener("visibilitychange", refreshVisible));

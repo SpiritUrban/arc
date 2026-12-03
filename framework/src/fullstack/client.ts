@@ -1222,7 +1222,8 @@ type ClientQueryOptions<C extends OperationContract, Sources extends RemoteSourc
   /** Override the cache context. By default, cached queries use all `from` values. */
   key?: true | ((...values: SourceValues<Sources>) => string | number);
   cache?: boolean;
-  refreshOnVisible?: boolean;
+  /** Revalidate on visibility changes while this option is true. */
+  refreshOnVisible?: boolean | (() => boolean);
   /** Revalidate when this signal changes, independently of the query input and cache key. */
   refreshOn?: Readable<unknown>;
 } & (DirectQueryInput<C, Sources> | ({} extends Infer<C["input"]>
@@ -1491,7 +1492,7 @@ type RemoteResourceOptions<C extends OperationContract> = {
   input?: (...values: any[]) => Infer<C["input"]>;
   key?: () => string | number;
   cache?: boolean;
-  refreshOnVisible?: boolean;
+  refreshOnVisible?: boolean | (() => boolean);
   refreshOn?: Readable<unknown>;
   enabled?: () => boolean;
   partition?: () => string | number;
