@@ -846,6 +846,24 @@ test("Workspace compares visibility refresh and server polling on the same order
     idle, pollingMs, visibilityMs, change, hidden, resumed,
   }));
 
+  await setVisibility(polling, "hidden");
+  counts[1].length = 0;
+  const cursorPath = transport(info, "workspace.changes");
+  let failedChecks = 0;
+  await polling.route((url) => url.pathname === cursorPath, async (route) => {
+    await route.abort();
+    failedChecks++;
+  }, { times: 2 });
+  const createdDuringFailure = await request.post("/orders", {
+    headers: auth(user.id),
+    data: { product: "Order recovered without a cursor", quantity: 1 },
+  });
+  expect(createdDuringFailure.status()).toBe(201);
+  await setVisibility(polling, "visible");
+  await expect(orderRow(polling, "Order recovered without a cursor")).toBeVisible();
+  await expect.poll(() => failedChecks).toBe(2);
+  expect(summarize(counts[1])).toEqual({ "workspace.changes": 2, "orders.listPage": 1, "stock.list": 1 });
+
   await polling.getByRole("link", { name: "Кошик" }).click();
   await expect(polling).toHaveURL(/\/cart$/);
   await expect(polling.getByRole("region", { name: "Оформлення кошика" })).toBeVisible();

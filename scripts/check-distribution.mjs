@@ -112,7 +112,7 @@ export async function verifyEffects() {
     },
   });
   const order = client.query(readOrder, { cache: true, partition: () => 'owner' });
-  const detail = client.query(readOrder, { id: 'consumer.detail', cache: true });
+  const detail = client.query(readOrder, { id: 'consumer.detail', cache: true, refreshOnVisible: () => false });
   const changed = state({ id: 'consumer.stock-changed', initial: 0 });
   const stock = client.query(readStock, { cache: true, partition: () => 'catalog', refreshOn: changed });
   const orderUpdate = entityUpdates({ read: readOrder, key: () => ['order'], revision: () => 1, update: [order] });
@@ -189,7 +189,7 @@ const item = entityUpdates({
 });
 export const client = remoteApi({ writes: [item.writes([update], [])] });
 export const detail = pageView('consumer.detail', ({ bind }) => {
-  const { query, mutation } = bind(client).entity(read);
+  const { query, mutation } = bind(client).entity(read, { refreshOnVisible: () => name() === 'ARC' });
   const save = mutation(update, { key: 'id' });
   if (false) {
     // @ts-expect-error The matching schema does not register the operation.

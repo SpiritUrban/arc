@@ -24,14 +24,20 @@ function createWorkspaceChanges() {
   let knownStock: number | undefined;
   let epoch: string | undefined;
   let delay = pollInterval;
+  let refreshOnPollFailure = false;
   function cancelPoll() {
     request?.abort();
     clearTimeout(timer);
   }
 
-  function resumePolling() {
+  function restartPolling() {
     cancelPoll();
     if (document.visibilityState === "visible") void poll();
+  }
+
+  function refreshAfterVisibilityChange() {
+    refreshOnPollFailure = document.visibilityState === "visible";
+    restartPolling();
   }
 
   async function poll() {
@@ -40,6 +46,8 @@ function createWorkspaceChanges() {
     const trace = { traceId: crypto.randomUUID() };
     const result = await client.call({}, { signal: controller.signal, trace });
     if (controller.signal.aborted) return;
+    const refreshOnFailure = refreshOnPollFailure;
+    refreshOnPollFailure = false;
     if (result.ok) {
       delay = pollInterval;
       const next = result.value;
@@ -52,6 +60,13 @@ function createWorkspaceChanges() {
       knownStock = next.stock;
     } else {
       delay = Math.min(delay * 2, maxPollInterval);
+      if (refreshOnFailure) {
+        // The regular visibility refresh is disabled while this watcher is active.
+        withWriteTrace(trace, () => batch(() => {
+          ordersChanged.update((count) => count + 1);
+          stockChanged.update((count) => count + 1);
+        }));
+      }
     }
     timer = setTimeout(poll, delay);
   }
@@ -75,25 +90,26 @@ function createWorkspaceChanges() {
       stop = selectedUser.subscribe(() => {
         knownOrders = undefined;
         delay = pollInterval;
-        resumePolling();
+        restartPolling();
       });
-      document.addEventListener("visibilitychange", resumePolling);
-      window.addEventListener("online", resumePolling);
-      resumePolling();
+      document.addEventListener("visibilitychange", refreshAfterVisibilityChange);
+      window.addEventListener("online", restartPolling);
+      restartPolling();
     },
     dispose() {
       if (stop) serverUpdatesActive.set(false);
       stop?.();
       stop = undefined;
       if (typeof document !== "undefined")
-        document.removeEventListener("visibilitychange", resumePolling);
+        document.removeEventListener("visibilitychange", refreshAfterVisibilityChange);
       if (typeof window !== "undefined")
-        window.removeEventListener("online", resumePolling);
+        window.removeEventListener("online", restartPolling);
       cancelPoll();
       knownOrders = undefined;
       knownStock = undefined;
       epoch = undefined;
       delay = pollInterval;
+      refreshOnPollFailure = false;
     },
   };
 }
