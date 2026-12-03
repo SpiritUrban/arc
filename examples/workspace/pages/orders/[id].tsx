@@ -14,7 +14,7 @@ import { editFormOptions, money } from "../../ui.ts";
 
 export const title = "Деталі замовлення — ARC Workspace";
 
-export default function OrderDetail({ bind, derive }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
+export default function OrderDetail({ bind, derive, local }: PageContext<RouteParamNames<typeof orderDetailPattern>>) {
   const scoped = bind(orderClient);
   const { query: order, mutation } = scoped.entity(GetOrder, {
     refreshOnVisible: true,
@@ -22,7 +22,13 @@ export default function OrderDetail({ bind, derive }: PageContext<RouteParamName
   });
   const unavailable = derive(order.result,
     (result) => result?.kind === "business_error" && result.error === "ORDER_NOT_FOUND");
-  const visibleOrder = derive([order.data, unavailable], (saved, missing) => missing ? undefined : saved);
+  const confirmedUnavailable = local(false);
+  order.subscribe(() => {
+    const snapshot = order();
+    if (unavailable()) confirmedUnavailable.set(true);
+    else if (!snapshot.loading && snapshot.outcome === "ok") confirmedUnavailable.set(false);
+  });
+  const visibleOrder = derive([order.data, confirmedUnavailable], (saved, missing) => missing ? undefined : saved);
   const updateOrder = mutation(UpdateOrder, editFormOptions);
   const cancelOrder = mutation(CancelOrder);
   const cancelCheckoutOrder = scoped.mutation(CancelCheckoutOrder, {

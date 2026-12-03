@@ -876,14 +876,24 @@ test("Workspace change cursors recover a missed update and reread only affected 
     status: 404,
     json: { ok: false, kind: "business_error", error: "ORDER_NOT_FOUND" },
   }), { times: 1 });
-  await page.evaluate(() => {
+  const refreshVisible = () => page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
   });
+  await refreshVisible();
   await expect(orderDetail(page).getByText("Замовлення не знайдено або недоступне.")).toBeVisible();
   await expect(orderDetail(page).getByText("Edited from another client")).toHaveCount(0);
   await expect(orderDetail(page).getByRole("button", { name: "Зберегти зміни" })).toHaveCount(0);
   await expect(orderDetail(page).getByRole("button", { name: "Скасувати замовлення" })).toHaveCount(0);
+  await expect(retryDetail).toHaveCount(0);
+
+  await page.route((url) => url.pathname === detailPath, reject, { times: 2 });
+  await refreshVisible();
+  await expect(retryDetail).toBeVisible();
+  await expect(orderDetail(page).getByText("Edited from another client")).toHaveCount(0);
+  await expect(orderDetail(page).getByRole("button", { name: "Зберегти зміни" })).toHaveCount(0);
+  await retryDetail.click();
+  await expect(orderDetail(page)).toContainText("Edited from another client");
   await expect(retryDetail).toHaveCount(0);
 });
 
