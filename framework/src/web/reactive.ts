@@ -283,8 +283,8 @@ export function derive<const From extends DerivedFrom, T>(
   for (const dep of sources) {
     if (!dep?._children)
       throw new Error(`ARC-WEB-202 invalid reactive dependency: ${def.id}`);
-    dep._children.add(node);
   }
+  for (const dep of sources) dep._children.add(node);
   const previous = activeReads;
   activeReads = undefined;
   try {

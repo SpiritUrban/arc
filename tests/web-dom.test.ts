@@ -598,3 +598,35 @@ test("TSX directives declare graph nodes before mount and preserve form behavior
   save.dispose();
   field.dispose();
 });
+
+test("each uses one snapshot for keys and rendered values across updates", async () => {
+  const { document } = parseHTML('<div id="app"></div>');
+  let reads = 0;
+  const items = state({
+    id: "snapshot.items",
+    initial: [{ id: 1, name: "Alice" }],
+  });
+  const page = view({
+    id: "snapshot.page",
+    template: () => jsx("ul", {
+      children: each(items, (item) => jsx("li", { children: item.name })),
+    }),
+  });
+  const target = document.querySelector("#app")!;
+  const instance = mount(page, target as unknown as Element);
+  const first = target.querySelector("li");
+  const itemsInitial = items()[0];
+  const next = items().slice();
+  Object.defineProperty(next, 0, {
+    get() {
+      reads++;
+      return itemsInitial;
+    },
+  });
+  items.set(next);
+  await tick();
+  assert.equal(reads, 1);
+  assert.equal(target.querySelector("li"), first);
+  instance.unmount();
+  items.dispose();
+});

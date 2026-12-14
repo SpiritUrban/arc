@@ -56,3 +56,15 @@ test("scope disposal removes subscriptions and derived links", async () => {
   assert.equal(d._listeners.size, 0);
   source.dispose();
 });
+
+test("invalid later dependencies leave no partial derived subscriptions", () => {
+  const source = state({ id: "valid", initial: 1 });
+  for (let i = 0; i < 100; i++) {
+    assert.throws(
+      () => derive("broken", [source, null as never], () => 0),
+      /ARC-WEB-202 invalid reactive dependency: broken/,
+    );
+  }
+  assert.equal(source._children.size, 0);
+  source.dispose();
+});

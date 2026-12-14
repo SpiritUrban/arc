@@ -1011,8 +1011,7 @@ function asView(definition: Omit<View, "call">): View {
   return node;
 }
 
-function sameItem(previous: unknown, current: unknown): boolean {
-  if (Object.is(previous, current)) return true;
+function shallowEqualRecords(previous: unknown, current: unknown): boolean {
   const isRecord = (value: unknown): value is Record<PropertyKey, unknown> =>
     value !== null &&
     typeof value === "object" &&
@@ -1051,15 +1050,22 @@ function mountList(
       if (!parent) return;
       const nextRows = new Map<Key, Row>();
       const created: Row[] = [];
-      const entries: [Key, unknown][] = items.map((item) => [list.key(item), item]);
-      if (!items.length && list.empty) entries.push([emptyKey, undefined]);
+      const snapshot = items.slice();
+      const keys: Key[] = snapshot.map((item) => list.key(item));
+      if (!items.length && list.empty) keys.push(emptyKey);
 
       try {
-        for (const [key, item] of entries) {
+        for (let index = 0; index < keys.length; index++) {
+          const key = keys[index];
+          const item = snapshot[index];
           if (nextRows.has(key))
             throw new Error(`Duplicate list key ${String(key)} in ${id}`);
           const previous = rows.get(key);
-          if (previous && sameItem(previous.item, item)) {
+          if (previous && Object.is(previous.item, item)) {
+            nextRows.set(key, previous);
+            continue;
+          }
+          if (previous && shallowEqualRecords(previous.item, item)) {
             nextRows.set(key, { ...previous, item });
             continue;
           }
