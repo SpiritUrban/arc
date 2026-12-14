@@ -57,6 +57,18 @@ test("Workspace startup, submit and stale-order diagnosis", async ({
       const matches = (res, path, method) =>
         new URL(res.url()).pathname === path &&
         res.request().method() === method;
+      // Timestamp DOM availability in the page, independently of locator polling.
+      await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          const empty = document.querySelector(".order-empty strong");
+          if (empty?.textContent.trim() !== "Тут з’являться замовлення") return;
+          const users = document.querySelectorAll("button.user-row");
+          if (![...users].some((row) => row.textContent.includes("Demo User"))) return;
+          performance.mark("workspace-initial-dom");
+          observer.disconnect();
+        });
+        observer.observe(document, { childList: true, characterData: true, subtree: true });
+      });
       const initial = Promise.all([
         page.waitForResponse((res) =>
           matches(res, listUsers, react ? "GET" : "POST"),
@@ -77,6 +89,8 @@ test("Workspace startup, submit and stale-order diagnosis", async ({
           .filter((entry) => new URL(entry.name).pathname.endsWith(".js"));
         return {
           readyMs: performance.now(),
+          initialDomMs: performance.getEntriesByName("workspace-initial-dom")[0].startTime,
+          scriptsLoadedMs: Math.max(...scripts.map((script) => script.responseEnd)),
           decodedJsBytes: scripts.reduce(
             (sum, entry) => sum + entry.decodedBodySize,
             0,
@@ -262,6 +276,8 @@ test("Workspace startup, submit and stale-order diagnosis", async ({
     repetitions,
     warmups,
     delayMs,
+    initialDomMs: stats(samples.map(({ initialDomMs }) => initialDomMs)),
+    scriptsLoadedMs: stats(samples.map(({ scriptsLoadedMs }) => scriptsLoadedMs)),
     readyMs: stats(samples.map(({ readyMs }) => readyMs)),
     submitMs: stats(samples.map(({ submitMs }) => submitMs)),
     submitRequests: { writes: 1, reads: react ? 1 : 0 },

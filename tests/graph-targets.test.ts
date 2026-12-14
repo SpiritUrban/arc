@@ -73,3 +73,29 @@ test("neutral graph compiler rejects cycles/duplicates and unexposed remote", ()
     /not explicitly/,
   );
 });
+
+test("edge identity preserves order, relation kinds and arbitrary endpoint IDs", () => {
+  const a = { id: "a:b", kind: "state" as const };
+  const b = { id: "a", kind: "state" as const };
+  const graph = compileArchitecture([
+    {
+      id: "c", kind: "derived", dependencies: [a, a],
+      relations: [{ kind: "BINDS", to: a }, { kind: "BINDS", to: a }],
+    },
+    { id: "b:c", kind: "derived", dependencies: [b] },
+  ]);
+  assert.deepEqual(graph.edges, [
+    { from: "a:b", to: "c", kind: "DERIVES" },
+    { from: "a:b", to: "c", kind: "BINDS" },
+    { from: "a", to: "b:c", kind: "DERIVES" },
+  ]);
+});
+
+test("an inherited edge keeps its metadata when rediscovered", () => {
+  const inherited = { from: "input", to: "output", kind: "DERIVES" as const, name: "original" };
+  const graph = compileArchitecture(
+    [{ id: "output", kind: "derived", dependencies: [{ id: "input", kind: "state" }] }],
+    { version: 3, nodes: [], edges: [inherited], routes: [] },
+  );
+  assert.deepEqual(graph.edges, [inherited]);
+});

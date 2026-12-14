@@ -132,13 +132,13 @@ export function compileArchitecture(
   );
   const definitions = new Map<string, GraphDefinition>();
   const edges: GraphEdge[] = [...(server?.edges ?? [])];
-  const addEdge = (e: GraphEdge) => {
-    if (
-      !edges.some(
-        (x) => x.from === e.from && x.to === e.to && x.kind === e.kind,
-      )
-    )
-      edges.push(e);
+  const edgeKey = ({ from, to, kind }: GraphEdge) => JSON.stringify([from, to, kind]);
+  const seenEdges = new Set(edges.map(edgeKey));
+  const addEdge = (edge: GraphEdge) => {
+    const key = edgeKey(edge);
+    if (seenEdges.has(key)) return;
+    seenEdges.add(key);
+    edges.push(edge);
   };
   const visit = (def: GraphDefinition, path: string[] = []) => {
     if (!def || typeof def.id !== "string" || !def.id || !def.kind)
