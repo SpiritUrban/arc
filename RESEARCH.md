@@ -23,3 +23,19 @@ The current browser comparison found fewer JS bytes and slower median readiness 
 Inspection of startWeb found compilation during application startup and again through mount. Before changing validation ownership, we measured the compiler on Workspace web roots. Edge deduplication scanned prior edges for each insertion. Two local index prototypes substantially reduced high fan-out cost. Workspace saved less than a millisecond per compile in Node. Retain independent mount validation until profiling demonstrates a reason to change it.
 
 The previous readiness comparison included browser automation. Measuring DOM content independently changed the observed ranking and the old gap did not repeat. Treat the original result as a harness observation. The seven ARC scripts finished downloading later than React's single script in this run. Test the initial route loading waterfall before changing bundling.
+
+## 5. Paired startup and fairness
+
+The historical 33% penalty compared automation completion on two different applications. Repeating the test is warranted because the previous order was fixed and the marker did not isolate rendering. Alternating fresh Chromium contexts and separately tracing the renderer did not reproduce a stable penalty. See [startup data](BENCHMARKS.md). The default ARC application uses split unminified modules, stock availability, an extra read and telemetry. React serves a minified bundle and omits this panel. Script response time, background parsing, DOM availability and first paint give different rankings. Do not attribute the whole difference to the frameworks.
+
+## 6. Clean-context pilot and architectural alternatives
+
+The [stock counter](benchmarks/lab/README.md) compares three independent implementations and two architectural prototypes. In one sequence per stack, ARC required more source discovery. Its cleanup API caused a failed first attempt. The React failure was confounded by repository JSX configuration. Vanilla passed first each time. No token or overall productivity advantage is established.
+
+At 200 rows ARC updated one row faster than the submitted React implementation, but mounted more slowly and retained more JS heap than any rival tested. A sparse command without subscriptions was competitive with handwritten DOM. Full replay made a sequence easy to inspect but updates were expensive. See [alternative designs](ARCHITECTURE.md).
+
+## 7. Can a failing behavior be smaller than its implementation?
+
+Instead of asking an agent to reconstruct the reactive graph, generate a minimal interaction reproducing an observable contract violation. Breadth-first exploration of the bounded counter model yielded the same two-click witness for a seeded failure in every stack. This uses established state exploration techniques. The proposed ARC contribution is to attach a short, stack-independent reproduction to a domain trace. That integration and its effect on repair time are untested.
+
+An unrelated real defect emerged when replaying in a blank Chromium page. Creating a trace threw before the click handler because the UUID helper was absent. The regression test failed on the previous code. The new path uses random bytes when the helper is unavailable and preserves UUID v4 formatting expected by the server. This fallback covers ARC trace IDs only.

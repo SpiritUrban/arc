@@ -630,3 +630,32 @@ test("each uses one snapshot for keys and rendered values across updates", async
   instance.unmount();
   items.dispose();
 });
+
+test("clicks still run with trace IDs when randomUUID is unavailable", (t) => {
+  const { document } = parseHTML('<div id="app"></div>');
+  const target = document.querySelector("#app")!;
+  const events: BrowserEvent[] = [];
+  let clicks = 0;
+  const page = view({
+    id: "trace.click",
+    template: () => jsx("button", { onClick: () => { clicks++; } }),
+  });
+  const instance = mount(page, target as unknown as Element, {
+    telemetry: { emit: event => events.push(event) },
+  });
+  t.after(() => instance.unmount());
+  const crypto = globalThis.crypto;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto")!;
+  t.after(() => Object.defineProperty(globalThis, "crypto", descriptor));
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true,
+    value: { getRandomValues: crypto.getRandomValues.bind(crypto) },
+  });
+  target.querySelector("button")!.click();
+  target.querySelector("button")!.click();
+  assert.equal(clicks, 2);
+  const ids = events.filter(e => e.type === "binding.event").map(e => e.traceId);
+  assert.equal(new Set(ids).size, 2);
+  for (const id of ids)
+    assert.match(id!, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});

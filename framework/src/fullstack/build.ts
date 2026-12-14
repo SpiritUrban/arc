@@ -1,7 +1,7 @@
 import { compileReactiveJsx } from "./reactive-jsx.js";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { resolve, dirname, join } from "node:path";
+import { resolve, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { wireContract } from "../neutral/descriptor.js";
@@ -176,7 +176,20 @@ async function buildPage(
       `ARC201 server implementation reached browser bundle: ${forbidden.join(", ")}`,
     );
   const outputs = Object.entries(result.metafile!.outputs);
+  const chunks = new Map<string, string[]>();
+  if (routerRoutes) {
+    for (const [file, output] of outputs) {
+      if (!output.entryPoint || resolve(file) === resolve(outfile)) continue;
+      const assets = [file, ...output.imports
+        .filter(item => item.kind === "import-statement" && !item.external)
+        .map(item => item.path)];
+      chunks.set(resolve(output.entryPoint), [...new Set(assets)].map(asset =>
+        "/" + relative(dirname(outfile), resolve(asset)).replaceAll("\\", "/"),
+      ));
+    }
+  }
   return {
+    chunks,
     inputs,
     bytes: outputs.reduce((sum, [, output]) => sum + output.bytes, 0),
     entryBytes: outputs.find(([path]) => resolve(path) === resolve(outfile))?.[1].bytes ?? 0,
@@ -207,17 +220,20 @@ export async function buildWeb(app: BuildHost, options: { outDir?: string } = {}
     return { ...route, layouts: applicable };
   });
   for (const layout of layouts.values()) reactiveEntries.add(resolve(layout));
-  const writeHtml = async (page: PageAssets) => {
+  const writeHtml = async (page: PageAssets, chunks: string[] = []) => {
     const { html, script } = page;
+    const preload = chunks.map(chunk => `<link rel="modulepreload" href="${chunk}">`).join("");
     await writeFile(join(outDir, html),
-      `<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARC Application</title></head><body><div id="app"></div><script type="module" src="${script}"></script></body></html>`,
+      `<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARC Application</title>${preload}</head><body><div id="app"></div><script type="module" src="${script}"></script></body></html>`,
     );
   };
   let builds;
   if (config.pages) {
     const result = await buildPage(routes[0]!, join(outDir, "app.js"), ir, serverModules, reactiveEntries, [], routes);
     builds = [result];
-    await Promise.all(pages.map(writeHtml));
+    await Promise.all(pages.map((page, index) =>
+      writeHtml(page, result.chunks.get(resolve(routes[index]!.entry))),
+    ));
   } else {
     builds = await Promise.all(routes.map(async (route, index) => {
       const page = pages[index]!;

@@ -1,0 +1,17 @@
+{"stack":"arc","level":"1","start":1797214307700,"passed":false}
+{"stack":"arc","level":"1","start":1797214315562,"passed":true}
+{"stack":"arc","level":"2","start":1797214318994,"passed":true}
+{"stack":"arc","level":"3","start":1797214322955,"passed":true}
+{"stack":"arc","level":"4","start":1797214327935,"passed":true}
+{"stack":"arc","level":"5","start":1797214340161,"passed":true}
+{"stack":"react","level":"1","start":1797214300273,"passed":false}
+{"stack":"react","level":"1","start":1797214302907,"passed":true}
+{"stack":"react","level":"2","start":1797214306712,"passed":true}
+{"stack":"react","level":"3","start":1797214311566,"passed":true}
+{"stack":"react","level":"4","start":1797214317364,"passed":true}
+{"stack":"react","level":"5","start":1797214327152,"passed":true}
+{"stack":"vanilla","level":"1","start":1797214303403,"passed":true}
+{"stack":"vanilla","level":"2","start":1797214307710,"passed":true}
+{"stack":"vanilla","level":"3","start":1797214316109,"passed":true}
+{"stack":"vanilla","level":"4","start":1797214320857,"passed":true}
+{"stack":"vanilla","level":"5","start":1797214327613,"passed":true}

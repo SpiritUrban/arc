@@ -1,8 +1,9 @@
 # Research queue
 
-1. Measure fresh records in the Workspace order history. Compare current shallow equality with structural sharing at the query boundary. Include nested cart items, stale revisions, focus retention and retained heap after unmount. Reject any variant that hides a changed field.
-2. Trace one order edit from JSX to the query cache. Compare declared edges, actual subscriptions and Stand output. Test whether generated diagnostics can identify a missing dependency without reading the client implementation.
-3. Run the same new optional field task on matched ARC, React and native form slices. Freeze starting commits and acceptance tests. Record agent model, tokens read and generated, retries, time and changed files over independent runs. Keep human readability review separate.
-4. Measure the initial route request waterfall and first paint across alternating stack order. Compare route preloading with the current lazy import. Preserve lazy loading for unrelated routes.
+1. Compare per-row ARC state with one delegated command in Workspace cart editing. Preserve pending edits, stale-revision handling, failed checkout recovery, keyboard focus and trace identity. Count retained objects after disposal. The isolated counter already covers fixed stock and sparse reset.
+2. Test whether mount validation can reuse evidence from the same compiled tree. The probe saw nine validations. Require unchanged diagnostics for lazy outlets, duplicate IDs, graph mutation and separate applications.
+3. Randomize agent repairs between a two-click witness and a full trace. Use separate worktrees, matched JSX settings and externally recorded tokens and elapsed time. Repeat the optional field task across matched application slices.
+4. Measure congestion with route hints on a constrained connection and large import sets. The local latency experiment already covers ordinary and delayed discovery. Check other routes and browser engines.
+5. Compare fresh order records with query-level structural sharing, including nested cart items, focus and stale revisions. Trace an edit from JSX to the cache and compare declared edges with observed subscriptions.
 
 [Completed work](RESEARCH.md) · [Measurement protocol](BENCHMARKS.md)

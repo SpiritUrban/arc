@@ -66,3 +66,52 @@ Repeat the Chromium command above with the updated comparison spec. The same two
 | React | 21.30 / 25.00 | 167.70 / 180.90 | 230.35 / 235.80 |
 
 The in-page observer disconnects when both the Demo User button and empty order heading have the expected text. Playwright separately verifies visibility. Neither timestamp measures paint. ARC initial decoded JS was 186,892 bytes (+141 versus the earlier run). React remained at 375,792. This run does not isolate the compiler change. The earlier readiness gap failed to reproduce.
+
+## Paired startup study at 350fe04 plus local changes
+
+Follow [parity setup](tests/workspace-parity/README.md). Run from the repository root.
+
+```sh
+(cd tests/workspace-parity && ./node_modules/.bin/playwright test -c startup.config.mjs)
+```
+
+The test builds both apps, starts ordinary local servers without Stand, and writes samples.json and one raw Chrome trace per stack to the Playwright results directory. Copy them before the next Playwright run. Load the trace JSON in Chromium DevTools Performance. The diagnostic probes depend on generated names and check that they fired.
+
+Each mode discards two warmups per variant. Fresh browser contexts share one Chromium process. Plain runs alternate ARC and React order across ten rounds. Times start at navigation. JS end is the last script response, including discovery delays. API milestones cover user and order list resources. DOM is a mutation observation of the sample user and empty history. Frame is the second animation callback after that observation. FCP measures first content and may precede the data. None measures the latency of a real user's first interaction.
+
+Diagnostic modes use four rounds each. Trace times cover the renderer from HTML parsing through the frame mark. Main-thread durations union overlapping events within each category. Execution includes module evaluation, script evaluation, callbacks and microtasks. Background parser time sums parsing events across workers. Separate intercepted probe runs wrap browser methods and ARC internals. Setup, validation, computations and creation overlap. Never add these columns or subtract them from plain navigation results. Tiny timings are constrained by clock precision. React internals were not instrumented.
+
+The original entry-only preload prototype improved the paired median DOM time by 9.7 ms in ten comparisons. A repeat with emitted HTML and the hint removed for controls improved the paired median by 3.2 ms while median FCP regressed 4 ms. Resource timing showed that direct imports were still discovered late. This motivated a three-way comparison.
+
+### Final measurements
+
+[Individual navigation and trace samples](benchmarks/lab/startup.csv), Chromium 159.0.8154.6, Node 24.19.0. Median milliseconds. The ordinary server comparison ran without Playwright request interception. The default build pipelines and visible features differ.
+
+| Ordinary load | Decoded JS bytes | JS end | Shared API first start / last end | DOM | Frame | FCP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARC | 187277 | 23.80 | 66.00 / 71.85 | 140.20 | 156.20 | 160 |
+| React | 375792 | 17.60 | 144.20 / 148.60 | 159.50 | 177.45 | 160 |
+
+| Trace | Background parse | Main compile | Module evaluation | Execution | Style and layout | Paint stages |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARC | 9.03 | 0.17 | 28.22 | 77.10 | 36.77 | 4.25 |
+| React | 20.17 | 0.06 | 48.83 | 100.43 | 22.64 | 2.89 |
+
+ARC probe medians were 7.65 ms for application start and 19.15 ms for mount, including 8.25 ms across nine mount validations. User, stock and order panel mounts took 3.55, 0.50 and 4.15 ms inclusive. Dependency registration measured 161 child links in 0.25 ms and 69 listener registrations in 0.10 ms. The 82 initial derived computations took 0.85 ms and 61 subsequent evaluations 0.65 ms. ARC made 401 selected DOM creation calls in 1.50 ms versus React's 103 in 1.25 ms. Event registrations were 30 in 0.15 ms versus 166 in 0.55 ms. Counts include fragments and text nodes. The probes cover calls through the wrapped APIs only.
+
+### Causal test of module discovery
+
+Twelve rounds per network condition, rotating and reversing the order of three variants of the same ARC build. Playwright intercepted the document equally for all variants and removed all, some or none of its hints. Applied CDP latency to the browser with unlimited throughput. Interception changes timings, so compare within the same mode. All variants fetched the same seven scripts and 187,277 decoded JS bytes.
+
+| Added latency | HTML hints | JS end | DOM | Frame | FCP |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0 | None | 57.00 | 153.90 | 177.05 | 168 |
+| 0 | Entry | 52.15 | 152.05 | 176.00 | 170 |
+| 0 | Entry and direct static imports | 30.75 | 146.20 | 163.40 | 164 |
+| 30 ms | None | 165.55 | 265.75 | 290.70 | 276 |
+| 30 ms | Entry | 136.25 | 236.15 | 257.10 | 248 |
+| 30 ms | Entry and direct static imports | 83.70 | 196.55 | 219.15 | 200 |
+
+With direct imports the paired DOM improvement over no hints was 8.95 ms locally (11/12 faster) and 68.90 ms with added latency (12/12 faster). The first delayed control discovered the page at 96 ms and four imports around 132 ms. The complete hints started them at 13–14 ms. The main script also finished later in that sample. Test congestion on constrained connections before assuming an improvement for every route.
+
+[Independent development trial, behavior exploration and rendering comparisons](benchmarks/lab/README.md)

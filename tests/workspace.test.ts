@@ -503,6 +503,11 @@ test("Workspace browser creates users/orders, handles business errors and isolat
     const { document: ordersDocument, window: ordersWindow } = parseHTML(await ordersPage.text());
     const ordersScript = ordersDocument.querySelector("script")!.getAttribute("src")!;
     assert.equal(ordersScript, "/app.js");
+    const hints = ordersDocument.querySelectorAll('link[rel="modulepreload"]');
+    assert.ok(hints.length > 1);
+    const ordersChunk = hints[0].getAttribute("href")!;
+    assert.match(ordersChunk, /^\/chunks\/[\w-]+\.js$/);
+    assert.equal((await fetch(origin + ordersChunk)).status, 200);
     const asset = await fetch(`${origin}${ordersScript}`);
     assert.equal(asset.status, 200);
     assert.match(await asset.text(), /import\(/);
@@ -1013,6 +1018,13 @@ test("Workspace browser creates users/orders, handles business errors and isolat
     const { document: detailDocument, window: detailWindow } = parseHTML(await detail.text());
     const detailScript = detailDocument.querySelector("script")!.getAttribute("src")!;
     assert.equal(detailScript, ordersScript);
+    const detailHints = detailDocument.querySelectorAll('link[rel="modulepreload"]');
+    assert.ok(detailHints.length > 0);
+    const detailChunk = detailHints[0].getAttribute("href")!;
+    assert.notEqual(detailChunk, ordersChunk);
+    assert.ok(!Array.from(hints).some(link => link.getAttribute("href") === detailChunk));
+    assert.ok(!Array.from(detailHints).some(link => link.getAttribute("href") === ordersChunk));
+    assert.equal((await fetch(origin + detailChunk)).status, 200);
     script.runInNewContext({
       ...browserGlobals,
       document: detailDocument,

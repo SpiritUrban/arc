@@ -13,3 +13,15 @@ Reading the original array again by index risks rendering a different value from
 ## Index edge identity during graph compilation
 
 Keep the ordered edge array for output. Seed a local Set with inherited edge identities and append only unseen triples. JSON encodes endpoint strings and kind without a delimiter convention. A length-prefixed string had a smaller Workspace median in one run but requires maintaining a custom encoding and showed no consistent advantage across sizes. Keep the standard encoding. The index expires after each compile so separate applications can reuse IDs.
+
+## Let HTML identify immediately required route modules
+
+Use esbuild output metadata to emit modulepreload for the active route entry and direct internal static imports. The build already creates page-specific HTML. Keep dynamic imports lazy. Entry-only hints left a second delay. Recursive traversal, runtime prediction and a new public configuration surface have no evidence yet.
+
+## Keep the stock prototypes outside the runtime
+
+The command prototype won on sparse updates against ARC but leaves display consistency to the author. Replay simplifies inspection at a high update cost. Neither handles Workspace concurrency. Preserve the experiment and require stale-response and draft tests before introducing another API.
+
+## Trace identity in browser contexts
+
+Use native randomUUID where available, otherwise format a v4 UUID from getRandomValues. Server trace validation requires UUIDs. A missing convenience method should not prevent UI events from reaching application code.
