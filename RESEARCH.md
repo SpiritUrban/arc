@@ -39,3 +39,13 @@ At 200 rows ARC updated one row faster than the submitted React implementation, 
 Instead of asking an agent to reconstruct the reactive graph, generate a minimal interaction reproducing an observable contract violation. Breadth-first exploration of the bounded counter model yielded the same two-click witness for a seeded failure in every stack. This uses established state exploration techniques. The proposed ARC contribution is to attach a short, stack-independent reproduction to a domain trace. That integration and its effect on repair time are untested.
 
 An unrelated real defect emerged when replaying in a blank Chromium page. Creating a trace threw before the click handler because the UUID helper was absent. The regression test failed on the previous code. The new path uses random bytes when the helper is unavailable and preserves UUID v4 formatting expected by the server. This fallback covers ARC trace IDs only.
+
+## 8. Minimal execution on Workspace cart
+
+The [predeclared gates](benchmarks/cart/PROTOCOL.md) passed for a fixed-catalog optimistic cart extension. Generated JSX and manual DOM with the same build-time limits produced identical bundles. The unmodified application still needs a shared browser runtime for its other views. Substituting just its cart rows increased JS bytes and gave inconsistent startup results. Keep both the negative integration result and the isolated gain.
+
+A real read-back race invalidated the first session design. An answer may reflect a committed edit before its write acknowledgement. Applying the pending delta again showed three units instead of two. The experimental fix stores only the newest read per owner until the outstanding write settles, then reconciles revisions before replaying queued intents. This delays some external updates. The existing Workspace serializes edits differently.
+
+## 9. What a counterexample must remember
+
+A state key based on owner, quantities and a delayed read erased retry history. A seeded failure escaped. Adding bounded failure counts restored detection within the tested grammar. Separately varying acknowledgement timing found two additional defects. [Real replay](benchmarks/cart/replay.mjs) attaches resource spans and operation trace IDs to the stale-read witness. A small operation map helped two agents skip a file, but all six repairs passed their initial grader on the first attempt. The exploratory held-out check exposed a faulty content-equality heuristic. [Methods and limitations](benchmarks/cart/README.md)

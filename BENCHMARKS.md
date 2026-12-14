@@ -115,3 +115,9 @@ Twelve rounds per network condition, rotating and reversing the order of three v
 With direct imports the paired DOM improvement over no hints was 8.95 ms locally (11/12 faster) and 68.90 ms with added latency (12/12 faster). The first delayed control discovered the page at 96 ms and four imports around 132 ms. The complete hints started them at 13–14 ms. The main script also finished later in that sample. Test congestion on constrained connections before assuming an improvement for every route.
 
 [Independent development trial, behavior exploration and rendering comparisons](benchmarks/lab/README.md)
+
+## Cycle 3, baseline eb37c4f
+
+[Cart study and commands](benchmarks/cart/README.md) · [48 browser samples](benchmarks/cart/samples.csv) · [Six independent repairs](benchmarks/cart/repairs.csv)
+
+On the matched two-SKU extension, median isolated mount was 0.480 ms for ARC projections, 0.085 ms for manual DOM and 0.086 ms for generated writes. Mounted JS heap was 17001, 1834 and 1822 bytes per instance respectively. The full application check went in a different direction. Replacing the cart list alone added 1472 decoded JS bytes and did not consistently improve readiness. No production change.

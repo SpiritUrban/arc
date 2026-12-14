@@ -25,3 +25,11 @@ The command prototype won on sparse updates against ARC but leaves display consi
 ## Trace identity in browser contexts
 
 Use native randomUUID where available, otherwise format a v4 UUID from getRandomValues. Server trace validation requires UUIDs. A missing convenience method should not prevent UI events from reaching application code.
+
+## Keep the browser specialization experimental
+
+The same row compiled to the same minified bytes as the hand-written control when both used the same constant projection. The isolated benefit came from eliminating binding machinery and unused schema imports. The adapter in a full application still paid for the general runtime and lost per-binding diagnostics. Do not introduce a second renderer API. Require equivalent tracing and dynamic membership before considering automatic specialization.
+
+## Prefer ordering evidence to content equality
+
+A matching cart cannot identify which write produced it. In the experiment a read is held while the head edit awaits its reply. Keep the newest revision, resolve the head once, and reapply the remaining queue. Include retry history and in-flight observations when reducing test schedules. Verify reductions against a small exhaustive reference.

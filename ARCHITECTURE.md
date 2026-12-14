@@ -34,3 +34,9 @@ Give each legal transition a form action and a URL for the resulting document. T
 ### Current choice
 
 Keep shared domain contracts and execution traces. Treat per-binding graph materialization as a research question. For simple fixed-row controls a local command is sufficient. For Workspace's shared queries and mutation effects, none of the alternatives yet demonstrates the same invalidation, diagnosis and failure recovery with lower total cost.
+
+## Cycle 3 experimental boundary
+
+The [cart experiment](benchmarks/cart/README.md) separates three lifetimes. Product markup, direct field reads, event polarity and immutable quantity bounds can be resolved while building a known row. Owner selection, live resources, pending edits, revision ordering, navigation and cleanup require runtime state. Operation metadata and counterexamples can live outside the browser payload and join execution through trace IDs.
+
+A single row definition runs with ARC projections or symbolic field tokens. In the second case the build emits guarded DOM writes. This works only for a closed grammar and fixed catalog. Keep general reactivity available for arbitrary render functions and dependencies discovered during execution. The production implementation is unchanged.
